@@ -63,15 +63,19 @@ test("RM-08 demo: writes are refused up front, the UART bootloader's pages are n
     }
   });
   expect(refused).toMatch(/^Writing to the RM-08 isn.t supported yet/); // WritesRefused, before any frame
+  // Firmware: the RM-08's own page (a .binX over its USB: usb.spec.ts); the demo isn't on USB
+  await page.goto(`/?demo=rm08#/firmware`);
+  await expect(page.getByRole("region", { name: "RM-08 firmware" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-k="rm08-not-usb"]')).toBeVisible();
+  await shot(page, info, "rm08-firmware");
   for (const [section, words] of [
-    ["firmware", "Not for the RM-08"],
     ["install", "Not for the RM-08"],
     ["restore", "Not for the RM-08"],
   ]) {
     await page.goto(`/?demo=rm08#/${section}`);
     await expect(page.locator('[data-k="not-on-this-radio"]')).toContainText(words, { timeout: 15_000 });
   }
-  await shot(page, info, "rm08-firmware");
+  await shot(page, info, "rm08-restore");
 });
 
 test("RT-950 demo: as before (portrait screen, battery, its own face, writes offered)", async ({ page }) => {

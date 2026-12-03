@@ -1,5 +1,4 @@
 <script lang="ts">
-  import NotOnThisRadio from "../components/NotOnThisRadio.svelte";
   // Tools › Firmware Update: a Ferrite update file (.ffw, ferrite decision 335) or a bare .btf into a radio already on
   // Ferrite, over the cable. The checks and the
   // bootloader's frames are the core's (tools/btf.py and tools/flash.py, ported); the flow is firmware.svelte.ts.
@@ -8,8 +7,7 @@
   import { signatureText } from "../signature";
   import { bridgeEnabled } from "../transport/bridge";
   import UpdateWizard from "../components/UpdateWizard.svelte";
-  import Rm08UsbPanel from "../components/Rm08UsbPanel.svelte";
-  import { rm08Shown } from "../rm08panel.svelte";
+  import Rm08Firmware from "../components/Rm08Firmware.svelte";
   import ReleaseNotes from "../components/ReleaseNotes.svelte";
   import { appUpdate, CONSOLE_DOWNLOADS } from "../updates.svelte";
   import { isTauri } from "../transport/native";
@@ -77,7 +75,10 @@
   }
 </script>
 
-<NotOnThisRadio can={(m) => m.update === "btf"} why={(m) => `Console updates Ferrite through the RT-950 Pro's bootloader on the programming cable. The ${m.name} updates with a .binX file through Radtel's USB bootloader instead, which Console doesn't do yet.`}>
+<!-- The RM-08 (connected, or found over USB on stock or in its bootloader): a .binX through its USB bootloader. -->
+{#if radio.shownModel?.update === "binx"}
+<Rm08Firmware />
+{:else}
 {#if wizard}<UpdateWizard onclose={() => (wizard = false)} />{/if}
 
 <div class="page">
@@ -122,8 +123,6 @@
     {/if}
     <p class="sub hint">Channels and settings stay. Over the cable only. A radio still on its stock firmware: use the <a href="#/install">Install</a> tab.</p>
   </section>
-
-  {#if rm08Shown()}<Rm08UsbPanel />{/if}
 
   <ReleaseNotes notes={firmware.notes} running={connected ? mine : ""} offered={latest} byHand={chosen} />
 
@@ -209,7 +208,7 @@
     </section>
   {/if}
 </div>
-</NotOnThisRadio>
+{/if}
 
 <style>
   .page {

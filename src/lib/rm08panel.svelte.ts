@@ -1,20 +1,22 @@
-// The RM-08's stock-side jobs on a page (rm08usb.ts): the stock settings backup and the update through Radtel's
-// bootloader, over WebHID, the desktop shell's hidapi or the development bridge. Kept apart from the RT-950's
-// Firmware Update and Install (their flows assume the cable and the RT-950's bootloader): shown only for an RM-08
-// (`?rm08` in the address until Console knows the radio's model).
-import { binxPack, loadCore } from "./core.ts";
+// The RM-08's Firmware page (Rm08Firmware.svelte) as state: the stock settings backup and the update with a .binX
+// through Radtel's bootloader (rm08usb.ts), over whatever carries the RM-08's USB (WebHID, the desktop shell's
+// hidapi, the development bridge). The radio is the one Console knows: connected on Ferrite (the update takes the
+// session's port: 'U', then the bootloader), or found over USB without Ferrite's link (radio.usbFound: its stock
+// firmware, or silent in its bootloader), whose device opens again with no chooser.
+import { binxPack, loadCore, RM08 } from "./core.ts";
 import { saveDownload } from "./download.ts";
 import { backupStock, updateProblems, updateRm08 } from "./rm08usb.ts";
 import { radio } from "./radio.svelte";
-import { BridgeHidPort } from "./transport/bridge";
-import { isTauri, NativeHidPort } from "./transport/native";
 import type { ReportPort } from "./transport/hidpipe.ts";
-import { WebHidPort, webHid } from "./transport/webhid";
 
-export type How = "usb" | "bridge";
+/** What the RM-08 runs, as far as Console knows: Ferrite (connected), its stock firmware, nothing that answers
+ *  (its bootloader, or off), or no RM-08 seen. */
+export type Rm08Firmware = "ferrite" | "stock" | "silent" | null;
 
-/** Whether this page shows the RM-08's panel: `?rm08` (until RadioModel says so). */
-export const rm08Shown = () => typeof location !== "undefined" && new URLSearchParams(location.search).has("rm08");
+export function rm08Firmware(): Rm08Firmware {
+  if (radio.model?.id === RM08 && (radio.phase === "connected" || radio.phase === "outdated")) return "ferrite";
+  return radio.usbFound?.firmware ?? null;
+}
 
 class Rm08Panel {
   busy = $state("");
@@ -22,27 +24,12 @@ class Rm08Panel {
   total = $state(0);
   lines = $state<string[]>([]);
   error = $state("");
-  /** The last backup's bytes (also for the tests). */
+  /** The last backup's bytes and when it was saved (also for the tests). */
   lastBackup: Uint8Array | null = null;
-
-  available(): true | string {
-    return webHid() || isTauri() ? true : "This browser has no WebHID: use Chrome or Edge on a desktop.";
-  }
-
-  private async port(how: How): Promise<ReportPort> {
-    await loadCore();
-    if (how === "bridge") return BridgeHidPort.open();
-    if (webHid()) return WebHidPort.request();
-    if (isTauri()) return NativeHidPort.open();
-    throw new Error(String(this.available()));
-  }
+  backedUp = $state("");
 
   private async run(what: string, f: () => Promise<void>) {
     if (this.busy) return;
-    if (radio.phase !== "idle") {
-      this.error = "Disconnect first: the RM-08's USB link is in use.";
-      return;
-    }
     this.busy = what;
     this.error = "";
     this.lines = [];
@@ -61,17 +48,28 @@ class Rm08Panel {
     this.total = t;
   };
 
-  /** Stock's settings area (64 KB) and its .json, saved as downloads. Read only. */
-  backup(how: How = "usb") {
+  /** The device of an RM-08 found without Ferrite's link. */
+  private async found(): Promise<ReportPort> {
+    const f = radio.usbFound;
+    if (!f) throw new Error("Connect the RM-08 with USB first.");
+    await loadCore();
+    return f.open();
+  }
+
+  /** Stock's settings area (64 KB) and its .json, saved as downloads. Read only: the backup's 'E' lets the radio
+   *  go from its CPS mode again. */
+  backup() {
     return this.run("backup", async () => {
-      const port = await this.port(how);
+      if (rm08Firmware() !== "stock") throw new Error("The backup reads the stock firmware's settings: this RM-08 isn't on its stock firmware.");
+      const port = await this.found();
       try {
         const { data, info } = await backupStock(port, this.progress);
         this.lastBackup = data;
         const stamp = new Date().toISOString().slice(0, 10);
-        await saveDownload(`rm08-stock-settings-${stamp}.bin`, new Blob([data]));
+        await saveDownload(`rm08-stock-settings-${stamp}.bin`, new Blob([data as BlobPart]));
         await saveDownload(`rm08-stock-settings-${stamp}.json`, new Blob([info], { type: "application/json" }));
-        this.lines.push(`Saved 64 KB of stock settings (SHA-256 ${JSON.parse(info).sha256.slice(0, 16)}…).`);
+        this.backedUp = `rm08-stock-settings-${stamp}.bin`;
+        this.lines.push(`Saved the stock settings: 64 KB (SHA-256 ${JSON.parse(info).sha256.slice(0, 16)}…) and their description, rm08-stock-settings-${stamp}.json.`);
       } finally {
         await port.close().catch(() => {});
       }
@@ -84,14 +82,24 @@ class Rm08Panel {
     return binxPack(raw);
   }
 
-  /** A .binX through the bootloader ('U' first when the radio answers). */
-  update(file: Uint8Array, how: How = "usb") {
+  /** A .binX through the bootloader ('U' first when the radio answers), then Console connects again as it
+   *  restarts. The power check is the page's, before this. */
+  update(file: Uint8Array) {
     return this.run("update", async () => {
+      await loadCore();
       const bad = updateProblems(file);
       if (bad.length) throw new Error(`Not an RM-08 update: ${bad.join("; ")}`);
-      const port = await this.port(how);
-      await updateRm08(port, file, { log: (s) => this.lines.push(s), progress: this.progress });
+      const fw = rm08Firmware();
+      const port = fw === "ferrite" ? radio.takeUsbForUpdate() : fw ? await this.found() : null;
+      if (!port) throw new Error("Connect the RM-08 with USB first.");
+      try {
+        await updateRm08(port, file, { log: (s) => this.lines.push(s), progress: this.progress });
+      } catch (e) {
+        await radio.usbUpdateDone(port, false, `The update stopped: ${(e as Error).message}`);
+        throw e;
+      }
       this.lines.push("Done: the radio restarts with the new firmware.");
+      await radio.usbUpdateDone(port, true);
     });
   }
 }

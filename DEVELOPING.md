@@ -95,10 +95,17 @@ runs over it unchanged (transport kind `"usb"`).
 
 - The bridge's "hid" target carries whole 64-byte reports per WebSocket frame, not the decoded bytes, so Console's
   own framing runs in the tests too.
-- A minimal panel (backup, update with a `.binX`) is on the Firmware page with `?rm08` in the address, until Console
-  knows the radio's model.
+- Connecting: "USB (RM-08)" in the welcome and "Connect with USB" in the bar, where WebHID or the desktop app's hidapi
+  is. A USB connection is an RM-08 (its core and model before HELLO, and after it when HELLO has no model byte).
+- Ferrite answers: the usual pages. Stock answers (ACK without `FERRITE`; Console lets it go from CPS mode at once),
+  or nothing does (its bootloader): `radio.usbFound`, and the welcome points to the Firmware page.
+- The Firmware page on an RM-08 (`Rm08Firmware.svelte`, `rm08panel.svelte.ts`): on stock, the settings backup, then
+  Ferrite's `.binX`; on Ferrite or in the bootloader, the update with any RM-08 `.binX` (Ferrite's, or Radtel's own to
+  go back to stock: Console ships none). The supply guard reads Ferrite's volts; stock and the bootloader can't say,
+  so the owner confirms. After the update Console connects again by itself. Install and Back to stock point there.
 - The e2e tests (`tests/e2e/usb.spec.ts`) use `FERRITE_E2E_RM08_SIM` (a `ferrite-sim` built with
-  `--features radio-rm08`), else `../ferrite/target-rm08/debug/ferrite-sim`, else the RT-950's simulator.
+  `--features radio-rm08`, e.g. `cargo build -p ferrite-sim --features radio-rm08 --target-dir /tmp/sim-rm08` in
+  `../ferrite`), else `../ferrite/target-rm08/debug/ferrite-sim`, else the RT-950's simulator.
 - Linux: the user needs access to `/dev/hidraw*` for 2E3C:5745, in Chrome as in the app: copy
   `tools/desktop/linux/70-ferrite-rm08.rules` to `/etc/udev/rules.d/`, `sudo udevadm control --reload && sudo udevadm
   trigger`, and plug the radio in again. Building the app needs libudev (`libudev-dev`, `systemd-devel`).

@@ -31,7 +31,11 @@
   }
 </script>
 
-<NotOnThisRadio can={(m) => m.install} why={(m) => `Installing Ferrite from stock (the backup through the reader, then the install) uses the RT-950 Pro's bootloader on the programming cable. The ${m.name} has a USB bootloader instead, which Console doesn't do yet.`}>
+<NotOnThisRadio
+  can={(m) => m.install}
+  why={(m) =>
+    `This page's install (the backup through the reader, then the install, SSB) uses the RT-950 Pro's bootloader on the programming cable. The ${m.name} installs through its USB bootloader instead: on the Firmware page, back up its stock settings, then install Ferrite's .binX.`}
+  go={{ href: "#/firmware", text: "Firmware" }}>
 {#if wizard}<InstallWizard onclose={closed} />{/if}
 
 <div class="page">

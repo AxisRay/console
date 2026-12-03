@@ -32,7 +32,11 @@
   const left = $derived(eta.left(I.done, I.total));
 </script>
 
-<NotOnThisRadio can={(m) => m.install} why={(m) => `Back to stock writes your backup and the stock firmware through the RT-950 Pro's bootloader on the programming cable. The ${m.name} has a USB bootloader instead, which Console doesn't do yet.`}>
+<NotOnThisRadio
+  can={(m) => m.install}
+  why={(m) =>
+    `This page writes your backup and the stock firmware through the RT-950 Pro's bootloader on the programming cable. The ${m.name} goes back to stock with Radtel's own .binX for it (Console doesn't include stock firmware) through the Firmware page's update. Its stock settings stay in the radio: Ferrite on the ${m.name} doesn't write them.`}
+  go={{ href: "#/firmware", text: "Firmware" }}>
 <div class="page">
   <section class="card" aria-label="Back to stock">
     <h1>Back to stock</h1>
