@@ -21,7 +21,7 @@ declare const __CONSOLE_VERSION__: string;
 const CONSOLE_VERSION = typeof __CONSOLE_VERSION__ === "string" ? __CONSOLE_VERSION__ : "dev";
 
 /** Cable: a readback every so often (each takes ~50-100 ms at 115200). Bluetooth: back to back (~1 s each). */
-const POLL_GAP_MS = { cable: 150, bluetooth: 0, demo: 150 } as const;
+const POLL_GAP_MS = { cable: 150, bluetooth: 0, usb: 150, demo: 150 } as const;
 /** Readbacks failing in a row before the bar says the radio isn't answering. */
 const FAILS_SHOWN = 2;
 /** A subscription is renewed this often (the radio drops it after 10 s without a frame: LINK-46). */

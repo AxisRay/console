@@ -2,7 +2,8 @@
 // build (Web Serial, Web Bluetooth), the Tauri desktop app and, later, iOS and Android (native serial and BLE behind
 // Tauri commands) all plug in here.
 
-export type TransportKind = "cable" | "bluetooth" | "demo";
+/** "usb": the RM-08's USB link (HID reports carrying the same link bytes as the cable: hidpipe.ts). */
+export type TransportKind = "cable" | "bluetooth" | "usb" | "demo";
 
 export interface Transport {
   readonly kind: TransportKind;

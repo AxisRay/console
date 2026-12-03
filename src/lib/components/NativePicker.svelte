@@ -6,11 +6,13 @@
 
   let { inline = false }: { inline?: boolean } = $props();
 
-  const title = $derived(picker.kind === "bluetooth" ? "Pick a radio" : "Pick the cable's port");
+  const title = $derived(picker.kind === "bluetooth" ? "Pick a radio" : picker.kind === "usb" ? "Pick the RM-08" : "Pick the cable's port");
   const empty = $derived(
     picker.kind === "bluetooth"
       ? "Looking for radios… Turn the radio's Bluetooth on. Each radio shows by its ID (all are called walkie-talkie)."
-      : "No serial ports. Plug the cable in, then Refresh.",
+      : picker.kind === "usb"
+        ? "Looking for an RM-08… Connect its USB-C DATA port and turn it on."
+        : "No serial ports. Plug the cable in, then Refresh.",
   );
 
   // Disconnect pressed while the picker is open: close it. Only on the change to idle: Install opens the picker with

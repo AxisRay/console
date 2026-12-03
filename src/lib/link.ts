@@ -132,7 +132,7 @@ export class Link {
   constructor(readonly t: Transport) {
     // Decision 408: every link on the cable without compression (the Install page's and the restart probes' too:
     // the serial-comms review, Nov 17); Bluetooth with it.
-    this.compress = t.kind !== "cable";
+    this.compress = t.kind !== "cable" && t.kind !== "usb"; // the RM-08's USB is as fast as the cable
     t.onData = (bytes) => {
       if (this.closed) return;
       this.take(this.unlockStrip.take(bytes));
