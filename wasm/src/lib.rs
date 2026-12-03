@@ -2,7 +2,7 @@
 
 use ferrite_console_core::{
     airlines, answers, aprs, aprs_settings, arrange, channels, chirp, demo, ffw, firmware, install, keys, library, lists,
-    liveview, log, migrate, plan, records, sats, session, settings, signature, timing, ui, uid, wmm, zonecap,
+    liveview, log, migrate, model, plan, records, sats, session, settings, signature, timing, ui, uid, wmm, zonecap,
 };
 use wasm_bindgen::prelude::*;
 
@@ -127,9 +127,23 @@ pub fn protocol() -> String {
                    "MSG": event::MSG, "MSG_STATE": event::MSG_STATE, "UI": event::UI, "QUIET_MS": event::QUIET_MS, "DICT": liveview::DICT },
         "knobMax": key::KNOB_MAX,
         "keys": keys::NAMES,
+        "keysRm08": keys::NAMES_RM08,
         "timing": timing::TIMING,
     })
     .to_string()
+}
+
+/// The radios Console knows (`model::MODELS`), as JSON: one Console for all of them, the connected one picked by
+/// `HELLO`'s model byte.
+#[wasm_bindgen]
+pub fn models() -> String {
+    json(&model::MODELS)
+}
+
+/// The radio this core's ferrite crates were built for (1 the RT-950 Pro, 2 the RM-08: the `radio-rm08` build).
+#[wasm_bindgen]
+pub fn built_for() -> u8 {
+    model::built_for().id
 }
 
 /// LINK-19.8: the radio's screen colours under `theme` (RGB565, in `ui::PALETTE`'s order).

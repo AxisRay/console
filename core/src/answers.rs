@@ -118,6 +118,9 @@ pub struct Hello {
     /// LINK-71: the lists hash (made from the stored channels, zones and range presets: it changes when they do and
     /// is the same across restarts when nothing changed); None from another protocol.
     pub lists_gen: Option<u32>,
+    /// The radio (`ferrite_core::model::MODEL.id`, [`crate::model`]): the byte after the lists hash, which only a
+    /// radio other than the RT-950 Pro sends; absent (and from another protocol) the RT-950 Pro, 1.
+    pub model: u8,
 }
 
 impl Hello {
@@ -161,12 +164,16 @@ impl Hello {
             caps: 0,
             layouts: None,
             lists_gen: None,
+            model: crate::model::RT950,
         };
         if h.current() {
             let f = after.get(..8)?;
             h.caps = f[1];
             h.layouts = Some(Layouts { firmware: f[2], chip: f[3] });
             h.lists_gen = Some(u32::from_le_bytes([f[4], f[5], f[6], f[7]]));
+            if let Some(&m) = after.get(8) {
+                h.model = m;
+            }
         }
         Some(h)
     }
@@ -309,7 +316,12 @@ mod tests {
         assert_eq!(h.layouts, Some(Layouts { firmware: 3, chip: 2 }));
         assert!(h.layouts.unwrap().pending());
         assert_eq!(h.lists_gen, Some(0x1234_5678));
+        assert_eq!(h.model, crate::model::RT950, "no model byte: an RT-950 Pro");
         assert!(Hello::parse(&a[..a.len() - 1]).is_none(), "protocol 1's fields are all there");
+        // A radio other than the RT-950 Pro appends its model id after the lists hash.
+        a.push(crate::model::RM08);
+        let h = Hello::parse(&a).unwrap();
+        assert_eq!((h.model, h.lists_gen), (crate::model::RM08, Some(0x1234_5678)));
         assert!(Hello::parse(&[1, 240]).is_none());
     }
 

@@ -2,7 +2,7 @@
 //! ([`ferrite_core::keys::MAP`]), and `KEY` payloads. Never a PTT: remote keys never transmit, and no name here
 //! reaches a PTT code (24-26), nor remote PTT (0x80, LINK-20).
 
-use ferrite_core::keys::{Key, MAP};
+use ferrite_core::keys::{Key, MAP, RM08_CODES};
 use ferrite_core::link::key;
 
 /// What a key press does, `KEY`'s action byte.
@@ -28,7 +28,9 @@ impl Action {
 }
 
 /// A key name as `ferrite_link.py` takes it (case ignored): MENU/OK, BACK/EXIT, UP, DOWN, LEFT, RIGHT, SLOT/ABC,
-/// VM/V/M, 0-9, STAR/*, HASH/#, SIDE1/PF1, SIDE2/PF2.
+/// VM/V/M, 0-9, STAR/*, HASH/#, SIDE1/PF1, SIDE2/PF2; and the RM-08's own (its codes 27-32, whichever radio this
+/// core is built for): FMENU and FEXIT (the front panel's MENU and EXIT), PUSH (the knob), BAND, DASH (the "—" key),
+/// APRS (the mic's).
 pub fn named(name: &str) -> Option<Key> {
     let n = name.to_ascii_uppercase();
     Some(match n.as_str() {
@@ -44,15 +46,25 @@ pub fn named(name: &str) -> Option<Key> {
         "HASH" | "#" => Key::Hash,
         "SIDE1" | "PF1" => Key::Side(1),
         "SIDE2" | "PF2" => Key::Side(2),
+        "FMENU" => Key::FrontMenu,
+        "FEXIT" => Key::FrontExit,
+        "PUSH" => Key::Push,
+        "BAND" => Key::Band,
+        "DASH" | "—" => Key::Dash,
+        "APRS" => Key::Aprs,
         d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => Key::Digit(d.as_bytes()[0] - b'0'),
         _ => return None,
     })
 }
 
-/// A key's stock code, from ferrite's map: None for a PTT, or a key with no code.
+/// A key's stock code, from ferrite's map: None for a PTT, or a key with no code. The RM-08's own keys have their
+/// codes past the RT-950's ([`RM08_CODES`]) in every build: one Console sends them to an RM-08.
 pub fn code_of(k: Key) -> Option<u8> {
     if matches!(k, Key::Ptt(_)) {
         return None;
+    }
+    if let Some(&(c, _)) = RM08_CODES.iter().find(|(_, r)| *r == k) {
+        return Some(c);
     }
     let c = MAP.iter().position(|m| *m == Some(k))? as u8;
     (c <= key::LAST_CODE).then_some(c)
@@ -85,6 +97,10 @@ pub const NAMES: [&str; 22] = [
     "MENU", "BACK", "UP", "DOWN", "LEFT", "RIGHT", "SLOT", "VM", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
     "STAR", "HASH", "SIDE1", "SIDE2",
 ];
+
+/// The RM-08's own keys (front panel, the mic's APRS key), the names the UI sends; its other keys are the RT-950's
+/// names ([`NAMES`]) with the same codes.
+pub const NAMES_RM08: [&str; 6] = ["FMENU", "FEXIT", "PUSH", "BAND", "DASH", "APRS"];
 
 #[cfg(test)]
 mod tests {
@@ -136,6 +152,22 @@ mod tests {
         codes.sort();
         codes.dedup();
         assert_eq!(codes.len(), 22, "every keypad code once");
+    }
+
+    /// The RM-08's keys: ferrite's codes 27-32, in any build.
+    #[test]
+    fn rm08_codes() {
+        let want = [("DASH", 27), ("BAND", 28), ("PUSH", 29), ("FMENU", 30), ("FEXIT", 31), ("APRS", 32), ("—", 27)];
+        for (n, c) in want {
+            assert_eq!(code(n), Some(c), "{n}");
+        }
+        for (c, k) in RM08_CODES {
+            assert_eq!(code_of(k), Some(c));
+        }
+        for n in NAMES_RM08 {
+            assert!(code(n).unwrap() > 26, "{n} past the PTT codes");
+        }
+        assert_eq!(payload("PUSH", Action::Long), Some([29, key::LONG]));
     }
 
     /// Never a PTT: no name reaches codes 24-26 or remote PTT.
