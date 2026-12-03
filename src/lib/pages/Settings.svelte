@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WritesNote from "../components/WritesNote.svelte";
   // Radio Settings: the radio-wide settings record, grouped and named as the radio's menu (MENU 0) shows it, edited
   // with the menu's own choices, and written back after a backup file and a diff. The menu, its values and its
   // checks are ferrite's own (the core runs its App); nothing here knows a setting by name.
@@ -78,14 +79,15 @@
 </script>
 
 <div class="page">
+  <WritesNote />
   <div class="toolbar" role="toolbar" aria-label="Settings">
     <div class="grp">
       <button class="btn" disabled={!connected || busy} onclick={read} title="Read the settings record from the radio">Read from radio</button>
       <button
         class="btn primary"
-        disabled={!connected || busy || !settings.record || !settings.lengthOk}
+        disabled={!connected || busy || !settings.record || !settings.lengthOk || !!radio.writeRefusal}
         onclick={() => settings.startWrite()}
-        title="Backs the radio's settings up to a file, shows what changes, then writes on your OK"
+        title={radio.writeRefusal ?? "Backs the radio's settings up to a file, shows what changes, then writes on your OK"}
       >
         Write to radio…
       </button>

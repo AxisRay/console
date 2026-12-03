@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WritesNote from "./WritesNote.svelte";
   // The page around one of the owner's lists (quick messages, waypoints, DTMF memories), as Channels & Zones' is:
   // the toolbar (Read, Write with its count, File: Open…, Save as…, Back up radio…, Discard; Undo), the status line,
   // last visit's unwritten changes, the radio's firmware too old for the list, a notice with Undo, and the write's
@@ -108,15 +109,16 @@
 <svelte:window onkeydown={keydown} onclick={(e) => menuOpen && !(e.target as HTMLElement).closest(".file") && (menuOpen = false)} />
 
 <div class="page">
+  <WritesNote />
   <div class="toolbar" role="toolbar" aria-label={label}>
     <div class="grp">
       <button class="btn" disabled={!connected || busy || !store.supported} onclick={read} title={`Read the radio's ${store.noun}`}>Read from radio</button>
       <button
         class="btn"
         class:primary={pending > 0}
-        disabled={!connected || busy || !pending || !store.supported}
+        disabled={!connected || busy || !pending || !store.supported || !!radio.writeRefusal}
         onclick={() => void store.startWrite()}
-        title={connected ? "Backs the radio's list up to a file, shows what changes, then writes on your OK" : "Connect a radio to write"}
+        title={radio.writeRefusal ?? (connected ? "Backs the radio's list up to a file, shows what changes, then writes on your OK" : "Connect a radio to write")}
       >
         Write to radio{#if pending}&nbsp;({plural(pending, "change")}){/if}
       </button>
@@ -152,7 +154,7 @@
   {#if store.restored}
     <div class="restored" aria-live="polite">
       <span>Restored {plural(store.restored, "unwritten change")} from your last visit.</span>
-      <button class="btn primary" disabled={!connected || busy || !store.supported} onclick={() => void store.startWrite()} title={connected ? "" : "Connect a radio to write"}
+      <button class="btn primary" disabled={!connected || busy || !store.supported || !!radio.writeRefusal} onclick={() => void store.startWrite()} title={radio.writeRefusal ?? (connected ? "" : "Connect a radio to write")}
         >Write</button
       >
       <button class="btn" onclick={discard}>Discard</button>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NotOnThisRadio from "../components/NotOnThisRadio.svelte";
   // Tools › Firmware Update: a Ferrite update file (.ffw, ferrite decision 335) or a bare .btf into a radio already on
   // Ferrite, over the cable. The checks and the
   // bootloader's frames are the core's (tools/btf.py and tools/flash.py, ported); the flow is firmware.svelte.ts.
@@ -74,6 +75,7 @@
   }
 </script>
 
+<NotOnThisRadio can={(m) => m.update === "btf"} why={(m) => `Console updates Ferrite through the RT-950 Pro's bootloader on the programming cable. The ${m.name} updates with a .binX file through Radtel's USB bootloader instead, which Console doesn't do yet.`}>
 {#if wizard}<UpdateWizard onclose={() => (wizard = false)} />{/if}
 
 <div class="page">
@@ -203,6 +205,7 @@
     </section>
   {/if}
 </div>
+</NotOnThisRadio>
 
 <style>
   .page {

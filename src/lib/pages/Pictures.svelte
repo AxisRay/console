@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WritesNote from "../components/WritesNote.svelte";
   // SSTV pictures (ferrite manual chapter 27a, SSTV-4): a picture to send, picked here, cropped to 320 x 256 and
   // written to the radio over the cable; the three newest received, read from the radio (either link) and saved as PNG.
   import { canWrite, pictures, type Slot } from "../pictures.svelte";
@@ -79,6 +80,7 @@
 </script>
 
 <div class="pg">
+  <WritesNote />
   <div class="pg-bar" role="toolbar" aria-label="SSTV">
     <div class="grp">
       <button class="btn" disabled={!connected || busy} onclick={() => pictures.read()} title="Read the pictures on the radio">Read from radio</button>
@@ -126,8 +128,8 @@
             {#if p}
               <button
                 class="btn primary"
-                disabled={!connected || !cable || busy}
-                title={connected && !cable ? "Connect by the cable to write pictures" : "Write this picture to the radio"}
+                disabled={!connected || !cable || busy || !!radio.writeRefusal}
+                title={radio.writeRefusal ?? (connected && !cable ? "Connect by the cable to write pictures" : "Write this picture to the radio")}
                 onclick={() => write(k)}>Write to radio</button
               >
               <button class="btn quiet" disabled={busy} onclick={() => (picked[k] = undefined)}>Cancel</button>

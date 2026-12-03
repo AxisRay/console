@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WritesNote from "../components/WritesNote.svelte";
   // Decoders › Pager (DEC-22.1, decision 491): the pages in the radio's event log (DEC-22: source Pager, LINK-42), newest first, with new ones
   // as the radio logs them (LINK-57); the capcodes heard with their counts, one clicked to see only its pages; and
   // the pager's settings (MENU 0 4 2: DEC-4, DEC-20, DEC-23), edited and written as Radio Settings' are (the same
@@ -61,6 +62,7 @@
 </script>
 
 <div class="pg">
+  <WritesNote />
   <div class="pg-bar" role="toolbar" aria-label="Pages">
     <div class="grp">
       <button class="btn" disabled={!connected || !!activity.busy} onclick={() => activity.refresh()}>Refresh</button>
@@ -150,9 +152,9 @@
         <button class="btn" disabled={!connected || busy} onclick={read} title="Read the settings record from the radio">Read from radio</button>
         <button
           class="btn primary"
-          disabled={!connected || busy || !settings.record || !settings.lengthOk}
+          disabled={!connected || busy || !settings.record || !settings.lengthOk || !!radio.writeRefusal}
           onclick={() => settings.startWrite()}
-          title="Backs the radio's settings up to a file, shows what changes, then writes on your OK"
+          title={radio.writeRefusal ?? "Backs the radio's settings up to a file, shows what changes, then writes on your OK"}
         >
           Write to radio…
         </button>

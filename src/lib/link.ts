@@ -65,6 +65,10 @@ export class RadioError extends Error {
 
 export class TimeoutError extends Error {}
 
+/** The connected radio takes no writes to its memory (the RM-08's Ferrite writes no SPI flash yet: core model.rs
+ *  `spi_writes`): refused here, before the first frame, so nothing is ever left half written. */
+export class WritesRefused extends Error {}
+
 /** UPD-16: the radio's data waits in another layout (it shows D25 "Finish the update"): its records aren't there to
  *  read or write until Console moves the data (LINK-62). */
 export class LayoutPending extends Error {
@@ -107,6 +111,9 @@ export class Link {
   protocol = 0;
   /** LINK-62: the layouts HELLO gave (this firmware's, the chip's); null from a radio on another protocol. */
   layouts: Layouts | null = null;
+  /** Why this radio takes no writes to its memory (`radio.writeRefusal`), or null: WRITE, WRITE_MANY, DELETE,
+   *  BEGIN, DATA_WRITE and SSB_WRITE are then refused before anything is sent. */
+  writesRefused: string | null = null;
   private chain: Promise<unknown> = Promise.resolve();
   private holdUntil = 0;
   private closed = false;
@@ -210,6 +217,13 @@ export class Link {
     return r;
   }
 
+  /** A write to the radio's memory on a radio that takes none (`writesRefused`): thrown, nothing sent. */
+  private refuseWrite(ty: number) {
+    if (this.writesRefused === null) return;
+    const { WRITE, WRITE_MANY, DELETE, BEGIN, DATA_WRITE, SSB_WRITE } = P.msg;
+    if ([WRITE, WRITE_MANY, DELETE, BEGIN, DATA_WRITE, SSB_WRITE].includes(ty)) throw new WritesRefused(this.writesRefused);
+  }
+
   private timeout() {
     return this.t.slow ? P.timing.ble_timeout_ms : P.timing.cable_timeout_ms;
   }
@@ -222,6 +236,7 @@ export class Link {
     resync = true,
   ): Promise<{ status: number; rest: Uint8Array }> {
     if (this.closed) throw new Error("not connected");
+    this.refuseWrite(ty);
     const { HELLO } = P.msg;
     let resynced = !resync;
     let fellBack = false;
@@ -774,6 +789,7 @@ export class Link {
    * applied (a `busy` asked again there, a refusal thrown). The index after the last op written.
    */
   private async writeManyWindowed(ops: PlanOp[], i: number, progress: (done: number) => void): Promise<number> {
+    this.refuseWrite(P.msg.WRITE_MANY);
     const frames: { at: number; run: number; body: Uint8Array }[] = [];
     for (let k = i; ; ) {
       const run = manyRun(ops, k);

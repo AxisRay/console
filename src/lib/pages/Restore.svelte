@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NotOnThisRadio from "../components/NotOnThisRadio.svelte";
   // Firmware › Back to stock: Ferrite off a radio (BACKUP-7, BACKUP-8, decision 263). The flow is install.svelte.ts's
   // restore (the backup into Ferrite's own ranges over the link, never calibration or the update area, then the
   // owner's stock .BTF through the bootloader); the plan and the ID checks are the core's.
@@ -31,6 +32,7 @@
   const left = $derived(eta.left(I.done, I.total));
 </script>
 
+<NotOnThisRadio can={(m) => m.install} why={(m) => `Back to stock writes your backup and the stock firmware through the RT-950 Pro's bootloader on the programming cable. The ${m.name} has a USB bootloader instead, which Console doesn't do yet.`}>
 <div class="page">
   <section class="card" aria-label="Back to stock">
     <h1>Back to stock</h1>
@@ -154,6 +156,7 @@
     {/if}
   </section>
 </div>
+</NotOnThisRadio>
 
 <style>
   .page {

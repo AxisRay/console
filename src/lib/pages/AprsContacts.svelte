@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WritesNote from "../components/WritesNote.svelte";
   // APRS › Contacts: the radio's address book (APRS-37 – APRS-42; record 6), in callsign order. Add, rename and
   // delete here; each change is written at once and read back. A CSV of callsign,name lines adds or renames many.
   import { contacts as c, callOk, cleanName, MAX, parseCsv } from "../contacts.svelte";
@@ -48,6 +49,7 @@
 </script>
 
 <div class="pg">
+  <WritesNote />
   <div class="pg-bar" role="toolbar" aria-label="Contacts">
     <div class="grp">
       <button class="btn" disabled={!connected || !!c.busy} onclick={() => c.read()}>Read from radio</button>
@@ -72,7 +74,7 @@
   {#if c.pending}
     <div class="pending" aria-live="polite">
       <span>{c.pending.list.length} {c.pending.list.length === 1 ? "contact" : "contacts"} from {c.pending.from}, not written yet.</span>
-      <button class="btn primary" disabled={!connected || !!c.busy} onclick={() => c.writePending()} title={connected ? "Adds or renames them on the radio" : "Connect a radio to write"}
+      <button class="btn primary" disabled={!connected || !!c.busy || !!radio.writeRefusal} onclick={() => c.writePending()} title={radio.writeRefusal ?? (connected ? "Adds or renames them on the radio" : "Connect a radio to write")}
         >Write to radio</button
       >
       <button class="btn" onclick={() => (c.pending = null)}>Discard</button>

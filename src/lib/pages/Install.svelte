@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NotOnThisRadio from "../components/NotOnThisRadio.svelte";
   // Firmware › Install: a radio on Radtel's firmware to Ferrite (decision 261). The steps are the wizard
   // (InstallWizard.svelte), the flow install.svelte.ts; here only the start and the images under Advanced.
   // `#install` (focus) opens the wizard at once. Back to stock is its own tab (Restore.svelte).
@@ -30,6 +31,7 @@
   }
 </script>
 
+<NotOnThisRadio can={(m) => m.install} why={(m) => `Installing Ferrite from stock (the backup through the reader, then the install) uses the RT-950 Pro's bootloader on the programming cable. The ${m.name} has a USB bootloader instead, which Console doesn't do yet.`}>
 {#if wizard}<InstallWizard onclose={closed} />{/if}
 
 <div class="page">
@@ -68,6 +70,7 @@
     </div>
   </details>
 </div>
+</NotOnThisRadio>
 
 <style>
   .opt {

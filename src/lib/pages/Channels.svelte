@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WritesNote from "../components/WritesNote.svelte";
   // Channels & Zones (NeonPlug's editor, in Ferrite's look): the radio's channels and zones read into a table (by
   // itself when the page opens on a connected radio), the core columns edited in place and every field in the side
   // panel, several rows at once from the bulk bar, and written back after a backup file and a diff. One toolbar:
@@ -413,15 +414,16 @@
 />
 
 <div class="page">
+  <WritesNote />
   <div class="toolbar" role="toolbar" aria-label="Channels">
     <div class="grp">
       <button class="btn" disabled={!connected || busy} onclick={read} title="Read every zone, channel and range preset from the radio">Read from radio</button>
       <button
         class="btn"
         class:primary={pending > 0}
-        disabled={!connected || busy || !pending}
+        disabled={!connected || busy || !pending || !!radio.writeRefusal}
         onclick={write}
-        title={connected ? "Backs the radio up to a file, shows what changes, then writes on your OK" : "Connect a radio to write"}
+        title={radio.writeRefusal ?? (connected ? "Backs the radio up to a file, shows what changes, then writes on your OK" : "Connect a radio to write")}
       >
         Write to radio{#if pending}&nbsp;({plural(pending, "change")}){/if}
       </button>
@@ -477,7 +479,7 @@
   {#if channels.restored}
     <div class="restored" aria-live="polite">
       <span>Restored {plural(channels.restored, "unwritten change")} from your last visit.</span>
-      <button class="btn primary" disabled={!connected || busy} onclick={write} title={connected ? "" : "Connect a radio to write"}>Write</button>
+      <button class="btn primary" disabled={!connected || busy || !!radio.writeRefusal} onclick={write} title={radio.writeRefusal ?? (connected ? "" : "Connect a radio to write")}>Write</button>
       <button class="btn" onclick={discard}>Discard</button>
     </div>
   {/if}
