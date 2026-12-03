@@ -103,6 +103,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "at32-usbd"
+version = "0.1.0"
+
+[[package]]
 name = "atk"
 version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1045,6 +1049,7 @@ dependencies = [
 name = "ferrite-console-core"
 version = "0.9.10"
 dependencies = [
+ "at32-usbd",
  "ferrite-app",
  "ferrite-core",
  "ferrite-store",

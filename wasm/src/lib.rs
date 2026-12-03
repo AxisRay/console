@@ -1,8 +1,9 @@
 //! The core for the browser. Structures cross as JSON strings (the UI parses them); bytes as `Uint8Array`.
 
 use ferrite_console_core::{
-    airlines, answers, aprs, aprs_settings, arrange, channels, chirp, demo, ffw, firmware, install, keys, library, lists,
-    liveview, log, migrate, model, plan, records, sats, session, settings, signature, timing, ui, uid, wmm, zonecap,
+    airlines, answers, aprs, aprs_settings, arrange, binx, channels, chirp, demo, ffw, firmware, install, keys, library, lists,
+    liveview, log, migrate, model, plan, records, rm08stock, sats, session, settings, signature, timing, ui, uid, usbhid, wmm,
+    zonecap,
 };
 use wasm_bindgen::prelude::*;
 
@@ -1640,4 +1641,196 @@ pub fn wmm_declination(lat: f64, lon: f64, unix: f64) -> i32 {
 #[wasm_bindgen]
 pub fn library_slot_tune(slot: u8, hz: f64, mode: &str, tx_tone: &str, rx_tone: &str, shift_hz: f64) -> Result<Vec<u8>, String> {
     library::slot_tune(slot, hz as u64, mode, tx_tone, rx_tone, shift_hz as i64)
+}
+
+// ---- The RM-08's USB link (core usbhid.rs, rm08stock.rs, binx.rs) ----
+
+/// `{vid, pid, report_id, report_len, max_data}`: the RM-08's HID identity and report size.
+#[wasm_bindgen]
+pub fn usb_ids() -> String {
+    use ferrite_console_core::usbhid as u;
+    json(&serde_json::json!({ "vid": u::VID, "pid": u::PID, "report_id": u::REPORT_ID, "report_len": u::REPORT_LEN, "max_data": u::MAX_DATA }))
+}
+
+/// The console pipe over HID reports: the link's bytes in 0xF0 / 'c' reports, a lost report seen by its count.
+#[wasm_bindgen]
+pub struct HidPipe {
+    pipe: usbhid::Pipe,
+    kind: u8,
+    lost: u16,
+    status: u8,
+}
+
+#[wasm_bindgen]
+impl HidPipe {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> HidPipe {
+        HidPipe { pipe: usbhid::Pipe::new(), kind: 0, lost: 0, status: 0 }
+    }
+    /// The handshake report (64 bytes); both counts start again.
+    pub fn hello(&mut self) -> Vec<u8> {
+        self.pipe.firmware = None;
+        self.pipe.hello().to_vec()
+    }
+    /// The reports for `bytes`, 64 bytes each, back to back.
+    pub fn write(&mut self, bytes: &[u8]) -> Vec<u8> {
+        self.pipe.write(bytes).concat()
+    }
+    /// A report from the radio: its console bytes (empty for anything else; then `kind()` says what it was:
+    /// 0 bytes, 1 the handshake's answer (`firmware()`), 2 a status (`status()`), 3 not a valid report).
+    pub fn read(&mut self, report: &[u8]) -> Vec<u8> {
+        self.lost = 0;
+        match self.pipe.read(report) {
+            usbhid::Got::Bytes { data, lost } => {
+                self.kind = 0;
+                self.lost = lost;
+                data
+            }
+            usbhid::Got::Hello(_) => {
+                self.kind = 1;
+                Vec::new()
+            }
+            usbhid::Got::Status { status, .. } => {
+                self.kind = 2;
+                self.status = status;
+                Vec::new()
+            }
+            usbhid::Got::Bad(_) => {
+                self.kind = 3;
+                Vec::new()
+            }
+        }
+    }
+    pub fn kind(&self) -> u8 {
+        self.kind
+    }
+    /// Reports from the radio missing before the last one read.
+    pub fn lost(&self) -> u16 {
+        self.lost
+    }
+    pub fn status(&self) -> u8 {
+        self.status
+    }
+    /// "ferrite", "stock", "other", or "" before the handshake's answer.
+    pub fn firmware(&self) -> String {
+        match self.pipe.firmware {
+            Some(usbhid::Firmware::Ferrite) => "ferrite",
+            Some(usbhid::Firmware::Stock) => "stock",
+            Some(usbhid::Firmware::Other) => "other",
+            None => "",
+        }
+        .into()
+    }
+    /// `{lost_in, bad_in, refused}` so far.
+    pub fn counts(&self) -> String {
+        json(&serde_json::json!({ "lost_in": self.pipe.lost_in, "bad_in": self.pipe.bad_in, "refused": self.pipe.refused }))
+    }
+}
+
+impl Default for HidPipe {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+enum Rm08Job {
+    Flash(rm08stock::Flasher),
+    Enter(rm08stock::EnterBootloader),
+    Backup(rm08stock::Backup),
+    Leave(rm08stock::LeaveCps),
+}
+
+/// One of the RM-08's stock-side jobs, without I/O: each call returns the next step as JSON
+/// (`{step: "send", report: [64], wait_ms}`, `{step: "wait"}`, `{step: "done"}`, `{step: "failed", why}`).
+#[wasm_bindgen]
+pub struct Rm08Task(Rm08Job);
+
+#[wasm_bindgen]
+impl Rm08Task {
+    /// A `.binX` to the bootloader; throws why a file isn't an RM-08 image.
+    pub fn flash(binx_file: &[u8]) -> Result<Rm08Task, JsError> {
+        rm08stock::Flasher::new(binx_file).map(|f| Rm08Task(Rm08Job::Flash(f))).map_err(|p| JsError::new(&p.join("; ")))
+    }
+    /// 'U': the radio (stock or Ferrite) into its bootloader.
+    pub fn enter_bootloader() -> Rm08Task {
+        Rm08Task(Rm08Job::Enter(rm08stock::EnterBootloader::new()))
+    }
+    /// Stock's app back out of its CPS mode after a handshake (version, session, end: all reads).
+    pub fn leave_cps() -> Rm08Task {
+        Rm08Task(Rm08Job::Leave(rm08stock::LeaveCps::new()))
+    }
+    /// Stock's settings area (SPI flash 0x0000-0xFFFF), read only.
+    pub fn backup() -> Rm08Task {
+        Rm08Task(Rm08Job::Backup(rm08stock::Backup::new()))
+    }
+    pub fn start(&mut self) -> String {
+        json(&match &mut self.0 {
+            Rm08Job::Flash(m) => m.start(),
+            Rm08Job::Enter(m) => m.start(),
+            Rm08Job::Backup(m) => m.start(),
+            Rm08Job::Leave(m) => m.start(),
+        })
+    }
+    pub fn reply(&mut self, report: &[u8]) -> String {
+        let r = usbhid::normalise(report);
+        json(&match &mut self.0 {
+            Rm08Job::Flash(m) => m.reply(&r),
+            Rm08Job::Enter(m) => m.reply(&r),
+            Rm08Job::Backup(m) => m.reply(&r),
+            Rm08Job::Leave(m) => m.reply(&r),
+        })
+    }
+    pub fn timeout(&mut self) -> String {
+        json(&match &mut self.0 {
+            Rm08Job::Flash(m) => m.timeout(),
+            Rm08Job::Enter(m) => m.timeout(),
+            Rm08Job::Backup(m) => m.timeout(),
+            Rm08Job::Leave(m) => m.timeout(),
+        })
+    }
+    /// `[done, total]`: packets for the flash, bytes for the backup.
+    pub fn progress(&self) -> Vec<u32> {
+        match &self.0 {
+            Rm08Job::Flash(m) => vec![m.done() as u32, m.packets() as u32],
+            Rm08Job::Enter(_) => vec![0, 0],
+            Rm08Job::Backup(m) => vec![m.done() as u32, rm08stock::BACKUP_END],
+            Rm08Job::Leave(_) => vec![0, 0],
+        }
+    }
+    /// 'U' only: the handshake went unanswered (the bootloader already, most likely).
+    pub fn silent(&self) -> bool {
+        matches!(&self.0, Rm08Job::Enter(m) if m.silent)
+    }
+    /// The backup's 64 KB once done.
+    pub fn backup_data(&self) -> Option<Vec<u8>> {
+        match &self.0 {
+            Rm08Job::Backup(m) => m.data().map(|d| d.to_vec()),
+            _ => None,
+        }
+    }
+    /// The backup's `.json` (version, the 'F' block, SHA-256, the windows that are RAM, not flash).
+    pub fn backup_info(&self) -> String {
+        match &self.0 {
+            Rm08Job::Backup(m) => serde_json::to_string_pretty(&m.info()).unwrap_or_default(),
+            _ => "null".into(),
+        }
+    }
+}
+
+/// Why a `.binX` can't go to an RM-08 (JSON list; empty when it can).
+#[wasm_bindgen]
+pub fn binx_problems(data: &[u8]) -> String {
+    json(&binx::problems(data))
+}
+
+/// A flat Ferrite image (load 0x08004000) as a `.binX`.
+#[wasm_bindgen]
+pub fn binx_pack(raw: &[u8]) -> Result<Vec<u8>, JsError> {
+    binx::pack(raw).map_err(|p| JsError::new(&p.join("; ")))
+}
+
+/// A `.binX`'s image, checked first.
+#[wasm_bindgen]
+pub fn binx_decode(data: &[u8]) -> Result<Vec<u8>, JsError> {
+    binx::decode(data).map_err(|p| JsError::new(&p.join("; ")))
 }

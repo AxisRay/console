@@ -193,6 +193,16 @@ export type Session = rt950.Session;
 export const newDemoRadio = () => new wasm.DemoRadio();
 export type DemoRadio = rt950.DemoRadio;
 
+// The RM-08's USB link (core/src/usbhid.rs, rm08stock.rs, binx.rs): the console pipe over HID reports, the stock
+// bootloader's flasher, 'U', the stock settings backup, and the .binX checks.
+export const HidPipe = wasm.HidPipe;
+export type HidPipe = wasm.HidPipe;
+export const Rm08Task = wasm.Rm08Task;
+export type Rm08Task = wasm.Rm08Task;
+export const binxProblems = (data: Uint8Array): string[] => JSON.parse(wasm.binx_problems(data));
+export const binxPack = (raw: Uint8Array): Uint8Array => wasm.binx_pack(raw);
+export const binxDecode = (data: Uint8Array): Uint8Array => wasm.binx_decode(data);
+
 /** LINK-13.4: one receive-audio block's samples (12 kHz µ-law decoded, 16-bit); empty for a keep-alive. */
 export const audioDecode = (p: Uint8Array): Int16Array => wasm.audio_decode(p);
 /** LINK-19.8: the radio's screen colours under a theme (MENU 0 7 1), RGB565, in PALETTE's order (core ui.rs). */
