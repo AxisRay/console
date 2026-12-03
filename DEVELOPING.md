@@ -78,6 +78,32 @@ FIRMWARE="RELEASE.ffw READER.btf RESTORER.btf" tools/desktop-build.sh release --
 - Out: `target/desktop/`. A release ships the `.dmg`, the `.AppImage` and the Windows portable `.exe`.
 - The Mac build is signed with the team's Developer ID and notarized: it needs the "Developer ID Application" certificate in the keychain and the notarization profile `FerriteConsole` (`xcrun notarytool store-credentials FerriteConsole --team-id TEAM --apple-id APPLE_ID`, once). `UNSIGNED=1` builds without. The Linux and Windows builds aren't signed.
 
+## The RM-08 over USB
+
+The RM-08 talks over USB HID with stock's identity (2E3C:5745, 64-byte reports, ID 0xF0, CRC-16/XMODEM; Ferrite's
+`drivers/at32-usbd`, which the core reuses by path). The link's bytes ride in its CONSOLE reports, so the link code
+runs over it unchanged (transport kind `"usb"`).
+
+| Part | Where |
+| --- | --- |
+| Framing, handshake, console pipe | `core/src/usbhid.rs`; `src/lib/transport/hidpipe.ts` |
+| The update (`'U'`, then the `.binX` through Radtel's bootloader), the stock settings backup | `core/src/rm08stock.rs`, `core/src/binx.rs`; `src/lib/rm08usb.ts` |
+| Browser | `src/lib/transport/webhid.ts` (WebHID: Chrome and Edge, https or localhost) |
+| Desktop | `src-tauri/src/hid.rs` (hidapi; the shell moves whole reports, the protocol stays in the webview) |
+| Without a radio | `tools/bridge.py --fake-rm08 127.0.0.1:PORT` (a fake RM-08, `tools/fakerm08.py`, in front of `ferrite-sim --term-tcp PORT`); `--fake-rm08-mode stock` for the backup |
+| On a radio, from scripts | `tools/bridge.py --hid` (needs `pip install hid`) |
+
+- The bridge's "hid" target carries whole 64-byte reports per WebSocket frame, not the decoded bytes, so Console's
+  own framing runs in the tests too.
+- A minimal panel (backup, update with a `.binX`) is on the Firmware page with `?rm08` in the address, until Console
+  knows the radio's model.
+- The e2e tests (`tests/e2e/usb.spec.ts`) use `FERRITE_E2E_RM08_SIM` (a `ferrite-sim` built with
+  `--features radio-rm08`), else `../ferrite/target-rm08/debug/ferrite-sim`, else the RT-950's simulator.
+- Linux: the user needs access to `/dev/hidraw*` for 2E3C:5745, in Chrome as in the app: copy
+  `tools/desktop/linux/70-ferrite-rm08.rules` to `/etc/udev/rules.d/`, `sudo udevadm control --reload && sudo udevadm
+  trigger`, and plug the radio in again. Building the app needs libudev (`libudev-dev`, `systemd-devel`).
+- Windows and macOS need nothing installed (the HID class driver; IOHIDManager).
+
 ## Layout
 
 | Path | What |
@@ -85,10 +111,10 @@ FIRMWARE="RELEASE.ffw READER.btf RESTORER.btf" tools/desktop-build.sh release --
 | `core/` | The Rust core: link sessions, records, the write plan and its checks, CHIRP CSV, the channel library |
 | `wasm/` | The core for the browser (`npm run wasm` builds it into `src/core-wasm/`: `core.js` for the RT-950 Pro, `core-rm08.js` for the RM-08, Ferrite's crates being built for one radio; `src/lib/core.ts` loads the one HELLO names) |
 | `src/` | The UI: one Svelte file per page in `src/lib/pages/` |
-| `src-tauri/` | The desktop shell: native cable and Bluetooth; the protocol stays in the webview |
+| `src-tauri/` | The desktop shell: native cable, Bluetooth and the RM-08's USB HID; the protocol stays in the webview |
 | `public/data/` | The fixed channel sets; the rest comes from data.ferritefw.dev ([tools/library/README.md](tools/library/README.md)) |
 | `scripts/` | The wasm and font builds, and `bundle-firmware.mjs` (the Ferrite release built into the app) |
-| `tools/` | `bridge.py` (a WebSocket to a serial port or the simulator), `fakeboot.py` (a fake stock bootloader), the desktop builds |
+| `tools/` | `bridge.py` (a WebSocket to a serial port, an RM-08's USB or the simulator), `fakeboot.py` (a fake stock bootloader), `fakerm08.py` (a fake RM-08 on USB), the desktop builds |
 | `tests/` | Node unit tests and Playwright end-to-end tests |
 
 ## Not done yet

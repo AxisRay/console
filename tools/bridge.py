@@ -5,6 +5,8 @@ the simulator's TCP cable, so scripts (and a browser that was never shown a port
     tools/bridge.py --tcp 127.0.0.1:7300                 # the simulator (ferrite-sim --term-headless N --term-tcp 7300)
     tools/bridge.py --tcp-bt 127.0.0.1:7301              # its Bluetooth side (--bt-tcp 7301; 0 9 2 1 on), BT513-paced
     tools/bridge.py --serial /dev/cu.usbserial-114220    # the radio's cable, 115200 8N1 to start
+    tools/bridge.py --hid                                # an RM-08 on USB (HID 2E3C:5745, hidapi: pip install hid)
+    tools/bridge.py --fake-rm08 127.0.0.1:7300           # a fake RM-08 on USB in front of the simulator's cable
 
 Then open Console with `?bridge` (http://localhost:1420/?bridge) and press Bridge.
 
@@ -17,6 +19,16 @@ The WebSocket (ws://127.0.0.1:8765 by default, 127.0.0.1 only):
 - One client at a time; another is refused while one is connected. Only pages from localhost or 127.0.0.1 (or
   clients that send no Origin, such as scripts) may connect, so no web page you happen to visit can drive the radio.
 
+The RM-08's USB (`--hid`, `--fake-rm08`): the target is "hid" and each binary frame is one whole 64-byte HID report,
+report ID 0xF0 first, both ways (not the decoded bytes): Console runs its own framing and the console pipe on them
+(src/lib/transport/hidpipe.ts, the core's usbhid.rs) exactly as over WebHID, and its stock-side jobs (the update
+through the bootloader, the stock backup: src/lib/rm08usb.ts) reach the device's reports. `--fake-rm08 HOST:PORT` is
+tools/fakerm08.py: Ferrite's handshake and console pipe, its bytes to the simulator's TCP cable (ferrite-sim
+--term-tcp PORT, built with --features radio-rm08 for the RM-08's UI); 'U' turns it into a fake bootloader, whose
+finish turns it back. `--fake-rm08-mode stock` starts it as the stock app (for the backup). Each restart closes the
+WebSocket, as USB drops the device; the fake keeps its state for the next client. The test hooks below are the
+cable's only.
+
 Test hooks (the simulator only, never a radio): {"inject_event": [bytes]} sends Console an EVENT frame (LINK-46)
 with that payload as the radio's next one would come (an APRS station heard, which the headless simulator can't
 hear); {"drop_ui": N} drops the next N Live View events from the simulator (a lost update, LINK-48);
@@ -27,7 +39,7 @@ With `--fakeboot MODE.json` (the simulator only): once the simulator accepts a l
 to a fake stock bootloader (tools/fakeboot.py) instead, until its END; then back to the simulator, which restarted
 meanwhile. The e2e tests run Firmware Update that way. MODE.json says how it behaves (see fakeboot.py).
 
-Python 3 standard library only, plus pyserial for --serial.
+Python 3 standard library only, plus pyserial for --serial and hidapi for Python (`hid`) for --hid.
 """
 import argparse
 import asyncio
@@ -42,6 +54,7 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fakeboot  # noqa: E402
+import fakerm08  # noqa: E402
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 OK_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1"}
@@ -281,6 +294,102 @@ class BtTarget(TcpTarget):
         await super().close()
 
 
+class HidTarget:
+    """An RM-08 on USB (HID 2E3C:5745) through hidapi for Python (`pip install hid` or `hidapi`): whole 64-byte
+    reports, read on a thread. Never used by the tests (no radio is attached to them)."""
+
+    kind = "hid"
+    VID, PID = 0x2E3C, 0x5745
+
+    def __init__(self, path=None):
+        self.path = path
+        self.baud = 0
+
+    @property
+    def name(self):
+        return self.path or f"{self.VID:04X}:{self.PID:04X}"
+
+    async def open(self, on_data, on_close):
+        import hid  # only needed here
+
+        loop = asyncio.get_running_loop()
+        devs = [d for d in hid.enumerate(self.VID, self.PID)]
+        if not devs:
+            raise OSError(f"no {self.VID:04X}:{self.PID:04X} device (is the radio on, its USB-C DATA port connected?)")
+        path = self.path.encode() if self.path else devs[0]["path"]
+        if not self.path and len(devs) > 1:
+            raise OSError("more than one RM-08: name one with --hid PATH")
+        if hasattr(hid, "Device"):
+            self.dev = hid.Device(path=path)
+            self.read = lambda: self.dev.read(64, timeout=50)
+        else:
+            self.dev = hid.device()
+            self.dev.open_path(path)
+            self.read = lambda: self.dev.read(64, 50)
+        self.stop = False
+
+        def reader():
+            try:
+                while not self.stop:
+                    r = bytes(self.read() or b"")
+                    if r:
+                        if len(r) == 63 and r[0] != 0xF0:
+                            r = b"\xf0" + r  # a backend that drops the report ID
+                        loop.call_soon_threadsafe(on_data, r)
+            except Exception as e:  # unplugged, the radio restarted
+                if not self.stop:
+                    loop.call_soon_threadsafe(on_close, f"hid: {e}")
+
+        self.thread = threading.Thread(target=reader, daemon=True)
+        self.thread.start()
+
+    async def write(self, b):
+        if len(b) != 64 or b[0] != 0xF0:
+            raise ValueError("only whole 0xF0 reports go to the radio")
+        await asyncio.to_thread(self.dev.write, bytes(b))
+
+    async def set_baud(self, rate):
+        return {"baud": rate, "ok": False, "error": "USB has no rate"}
+
+    async def close(self):
+        self.stop = True
+        await asyncio.to_thread(self.thread.join, 1)
+        try:
+            self.dev.close()
+        except Exception:
+            pass
+
+
+class FakeRm08Target(TcpTarget):
+    """A fake RM-08 on USB (tools/fakerm08.py) in front of the simulator's cable: reports with Console, the console
+    pipe's bytes with the simulator. One fake for the bridge's life (a radio stays in its bootloader across
+    clients); a restart closes the client, as USB drops the device."""
+
+    kind = "hid"
+
+    def __init__(self, host, port, fake):
+        super().__init__(host, port)
+        self.fake = fake
+        self.baud = 0
+
+    @property
+    def name(self):
+        return f"fake, {self.fake.mode}, simulator {self.host}:{self.port}"
+
+    async def open(self, on_data, on_close):
+        loop = asyncio.get_running_loop()
+        self.fake.to_host = on_data
+        await super().open(self.fake.from_link, on_close)
+        self.fake.to_link = lambda b: self.w.write(bytes(b))
+        self.fake.restart = lambda: loop.call_later(0.05, on_close, f"the fake RM-08 restarted as {self.fake.mode}")
+
+    async def write(self, b):
+        self.fake.from_host(b)
+
+    async def set_baud(self, rate):
+        return {"baud": rate, "ok": False, "error": "USB has no rate"}
+
+
 REBOOT = 0x21
 HELLO = 0x01
 
@@ -388,7 +497,7 @@ class Bridge:
         sent, heard, pending = LinkFrames(), LinkFrames(), set()
         # The simulator's test hooks (the e2e tests; never on a radio): events seen (their seq, for an injected one),
         # UI events to drop (a lost Live View update), and the frames held while dropping.
-        sim = target.kind != "serial"
+        sim = target.kind in ("tcp", "bt")
         hook = {"ev_seq": None, "drop_ui": 0, "buf": b"", "hello": self.next_hello if sim else None}
         self.next_hello = None
         events, asked = LinkFrames(), LinkFrames()
@@ -564,6 +673,12 @@ def main():
     g.add_argument("--tcp", metavar="HOST:PORT", help="the simulator's cable, e.g. 127.0.0.1:7300")
     g.add_argument("--tcp-bt", metavar="HOST:PORT",
                    help="the simulator's Bluetooth side (ferrite-sim --bt-tcp PORT), paced as the BT513 is")
+    g.add_argument("--hid", nargs="?", const="", metavar="PATH",
+                   help="an RM-08 on USB (HID 2E3C:5745; hidapi's PATH when there are several): 64-byte reports")
+    g.add_argument("--fake-rm08", metavar="HOST:PORT",
+                   help="a fake RM-08 on USB (tools/fakerm08.py) in front of the simulator's cable")
+    ap.add_argument("--fake-rm08-mode", choices=("ferrite", "stock", "bootloader"), default="ferrite",
+                    help="what the fake RM-08 runs at the start (default ferrite)")
     ap.add_argument("--port", type=int, default=8765, help="the WebSocket's port on 127.0.0.1 (default 8765)")
     ap.add_argument("--baud", type=int, default=115200, help="the serial rate to start at (default 115200)")
     ap.add_argument("--allow-origin", action="append", default=[], metavar="ORIGIN",
@@ -577,6 +692,14 @@ def main():
     if a.serial:
         make = lambda: SerialTarget(a.serial, a.baud)  # noqa: E731
         what = f"serial {a.serial}"
+    elif a.hid is not None:
+        make = lambda: HidTarget(a.hid or None)  # noqa: E731
+        what = f"RM-08 USB {a.hid or 'the one 2E3C:5745'}"
+    elif a.fake_rm08:
+        host, _, port = a.fake_rm08.rpartition(":")
+        fake = fakerm08.FakeRM08(None, None, log=log, mode=a.fake_rm08_mode)
+        make = lambda: FakeRm08Target(host or "127.0.0.1", int(port), fake)  # noqa: E731
+        what = f"fake RM-08 USB ({a.fake_rm08_mode}) -> tcp {a.fake_rm08}"
     else:
         host, _, port = (a.tcp or a.tcp_bt).rpartition(":")
         kind = TcpTarget if a.tcp else BtTarget

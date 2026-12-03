@@ -599,6 +599,7 @@ fn no_stock_write_commands_in_the_code() {
         "src/lib/transport/webhid.ts",
         "src/lib/transport/hidpipe.ts",
         "src/lib/transport/hidjob.ts",
+        "src/lib/rm08panel.svelte.ts",
         "src-tauri/src/hid.rs",
     ];
     let pats = [

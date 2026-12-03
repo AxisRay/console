@@ -8,6 +8,8 @@
   import { signatureText } from "../signature";
   import { bridgeEnabled } from "../transport/bridge";
   import UpdateWizard from "../components/UpdateWizard.svelte";
+  import Rm08UsbPanel from "../components/Rm08UsbPanel.svelte";
+  import { rm08Shown } from "../rm08panel.svelte";
   import ReleaseNotes from "../components/ReleaseNotes.svelte";
   import { appUpdate, CONSOLE_DOWNLOADS } from "../updates.svelte";
   import { isTauri } from "../transport/native";
@@ -120,6 +122,8 @@
     {/if}
     <p class="sub hint">Channels and settings stay. Over the cable only. A radio still on its stock firmware: use the <a href="#/install">Install</a> tab.</p>
   </section>
+
+  {#if rm08Shown()}<Rm08UsbPanel />{/if}
 
   <ReleaseNotes notes={firmware.notes} running={connected ? mine : ""} offered={latest} byHand={chosen} />
 

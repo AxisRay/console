@@ -104,3 +104,31 @@ export async function startBridge(serial?: string, simArgs: string[] = []): Prom
     throw e;
   }
 }
+
+/** The RM-08's simulator (ferrite-sim built with --features radio-rm08): FERRITE_E2E_RM08_SIM, else ../ferrite's
+ *  target-rm08 build when there is one, else the RT-950's (the USB tests check the transport, not the radio's UI). */
+export function rm08SimExe(): string {
+  const own = process.env.FERRITE_E2E_RM08_SIM;
+  if (own) return own;
+  const rm08 = `${ferrite}/target-rm08/debug/ferrite-sim`;
+  return existsSync(rm08) ? rm08 : simExe;
+}
+
+/** A simulator behind a fake RM-08 on USB (tools/bridge.py --fake-rm08, tools/fakerm08.py) starting as `mode`. */
+export async function startRm08Bridge(mode: "ferrite" | "stock" | "bootloader" = "ferrite"): Promise<Bridges> {
+  const procs: ChildProcess[] = [];
+  const stop = () => {
+    for (const p of procs.reverse()) p.kill();
+  };
+  try {
+    const simPort = await freePort();
+    const sim = spawn(rm08SimExe(), ["--term-headless", "3600", "--term-tcp", String(simPort)], { stdio: ["ignore", "pipe", "pipe"] });
+    procs.push(sim);
+    await waitFor(sim, /nc 127\.0\.0\.1/, "the simulator");
+    const url = await bridgeOn(["--fake-rm08", `127.0.0.1:${simPort}`, "--fake-rm08-mode", mode], procs);
+    return { url, stop, ports: { term: simPort, bt: 0 } };
+  } catch (e) {
+    stop();
+    throw e;
+  }
+}
