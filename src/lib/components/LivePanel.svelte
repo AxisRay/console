@@ -226,12 +226,20 @@
     {#if connected && radio.info}
       <dl>
         {#if bar}
-          <dt>Battery</dt>
-          <dd class:warn={n(bar.low) === 1}>{n(bar.battery)}%{n(bar.low) === 1 ? " · low" : ""}</dd>
+          {#if bar.supply !== undefined && bar.supply !== ""}
+            <!-- A fixed supply (the RM-08): its volts, amber at or below 11.5 V, red under 11.0 V (the readback's tier) -->
+            <dt>Supply</dt>
+            <dd class:warn={n(bar.tier) >= 1} data-k="supply">{(n(bar.supply) / 1000).toFixed(1)} V{n(bar.tier) >= 2 ? " · low" : n(bar.tier) === 1 ? " · sagging" : ""}</dd>
+          {:else}
+            <dt>Battery</dt>
+            <dd class:warn={n(bar.low) === 1}>{n(bar.battery)}%{n(bar.low) === 1 ? " · low" : ""}</dd>
+          {/if}
           <dt>GPS</dt>
           <dd class={gps.tone}>{gps.text}</dd>
-          <dt>Bluetooth</dt>
-          <dd>{bt}</dd>
+          {#if radio.model?.bluetooth !== false}
+            <dt>Bluetooth</dt>
+            <dd>{bt}</dd>
+          {/if}
         {/if}
         <dt>Firmware</dt>
         <dd>{[radio.info.firmware, build?.name, build?.unofficial ? "Unofficial firmware" : ""].filter(Boolean).join(" · ")}</dd>

@@ -14,7 +14,7 @@
   import { Eta, etaText } from "../eta";
   import { radio } from "../radio.svelte";
   import { signatureText } from "../signature";
-  import { batteryAllows, batteryCheck } from "../batteryGuard";
+  import { batteryAllows, powerCheck } from "../batteryGuard";
   import { appUpdate } from "../updates.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -26,19 +26,19 @@
   const busy = $derived(firmware.running || radio.phase === "updating");
 
   // UPD-29 (decision 477): the battery, read when the wizard opens and again on asking; below 50% a warning to
-  // accept, below 30% refused.
-  let pct = $state<number | null>(null);
+  // accept, below 30% refused. A fixed supply (the RM-08): its volts, refused below 11.5 V.
+  let power = $state<{ pct: number; mv: number } | null>(null);
   let reading = $state(false);
   let goOn = $state(false);
   async function readBattery() {
     reading = true;
-    pct = await radio.battery();
+    power = await radio.power();
     reading = false;
   }
   $effect(() => {
     if (onCable && step === 1) void readBattery();
   });
-  const battery = $derived(batteryCheck(pct, "updating"));
+  const battery = $derived(powerCheck(radio.model?.supply, power, "updating"));
   const charged = $derived(batteryAllows(battery, goOn));
 
   // Open with nothing chosen: the bundled release.

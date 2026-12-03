@@ -5,6 +5,7 @@
   // toolbar above the radio; the radio's details and the keyboard help open as pop-overs (Alex, Oct 20). Tune from
   // map opens Near me's map (the channel library's dialog): a frequency clicked tunes the active slot (Alex, Oct 31).
   import RadioFace from "../components/RadioFace.svelte";
+  import Rm08Face from "../components/Rm08Face.svelte";
   import ReadbackScreen from "../components/ReadbackScreen.svelte";
   import RadioInfo from "../components/RadioInfo.svelte";
   import KeyboardHelp from "../components/KeyboardHelp.svelte";
@@ -51,6 +52,10 @@
     return () => clearTimeout(t);
   });
   const connected = $derived(radio.phase === "connected");
+  // The connected radio's screen (the RT-950 Pro's 240 x 320 until a radio says otherwise) and face.
+  const screenW = $derived(radio.model?.screen[0] ?? 240);
+  const screenH = $derived(radio.model?.screen[1] ?? 320);
+  const rm08 = $derived(radio.model?.slug === "rm08");
   const asleep = $derived(connected && Number(radio.ui?.state?.dark) === 1);
   // LINK-13.4, decision 290: what Listen hears: a slot, the broadcast ("Broadcast · 101.1 · ROCK 101"), or HF mode.
   const hearing = $derived.by(() => {
@@ -79,7 +84,8 @@
     room = { w: Math.max(200, innerWidth - r.left - 24), h: Math.max(200, innerHeight - r.top - 16) };
   });
   function fitIn(roomW: number, roomH: number) {
-    const [w, h] = showKeypad ? [490, 920] : [256, 336];
+    // (the RM-08 drawn: its front panel with the mic under it, about 770 x 680 at 1.5x)
+    const [w, h] = showKeypad ? (rm08 ? [770, 680] : [490, 920]) : [screenW + 16, screenH + 16];
     const most = Math.min((1.5 * roomW) / w, (1.5 * roomH) / h);
     return [2, 1.5, 1].find((k) => k <= most) ?? Math.max(0.5, most);
   }
@@ -163,7 +169,7 @@
     const name = keyName(e);
     if (name) presser.up(name);
   }
-  // Save the screen as a PNG at the radio's 240 x 320 (or 2x), or copy it.
+  // Save the screen as a PNG at the radio's own size (240 x 320; the RM-08's 320 x 240) or 2x, or copy it.
   let shotNote = $state("");
   const screenEl = () => document.querySelector<HTMLElement>("[data-readback-screen]");
   async function savePng(scale = 1) {
@@ -171,7 +177,7 @@
     if (!el) return;
     shotNote = "";
     try {
-      await download(await screenPng(el, scale), pngName(radio.ui?.screen?.id));
+      await download(await screenPng(el, scale, [screenW, screenH]), pngName(radio.ui?.screen?.id));
     } catch (e) {
       shotNote = `PNG: ${(e as Error).message}`;
     }
@@ -180,7 +186,7 @@
     const el = screenEl();
     if (!el) return;
     try {
-      await copyPng(() => screenPng(el, 1));
+      await copyPng(() => screenPng(el, 1, [screenW, screenH]));
       shotNote = "Copied";
     } catch (e) {
       shotNote = `Copy: ${(e as Error).message}`;
@@ -252,7 +258,7 @@
     <span class="spacer"></span>
     {#if shotNote}<span class="meta" aria-live="polite">{shotNote}</span>{/if}
     <span class="group">
-      <button class="btn quiet" onclick={() => savePng(1)} disabled={!connected || !radio.ui} title="Save the screen as a 240×320 PNG"
+      <button class="btn quiet" onclick={() => savePng(1)} disabled={!connected || !radio.ui} title={`Save the screen as a ${screenW}×${screenH} PNG`}
         >Save PNG</button
       ><button
         class="btn quiet more"
@@ -301,9 +307,9 @@
     <section class="radio" aria-label="The radio" bind:this={area}>
       {#snippet screen()}
         {#if radio.ui && connected}
-          <ReadbackScreen ui={radio.ui} />
+          <ReadbackScreen ui={radio.ui} w={screenW} h={screenH} />
         {:else}
-          <div class="idle">
+          <div class="idle" style:width={`${screenW}px`} style:height={`${screenH}px`}>
             {#if radio.retrying}
               <b>Radio lost</b><span>Reconnecting by itself…</span>
             {:else if radio.phase === "connecting"}
@@ -321,9 +327,11 @@
       {/snippet}
       {#if showKeypad}
         <!-- The whole radio scales as one (keys and knob with the screen), drawn at 1.5x and zoomed to fit. -->
-        <div style:zoom={fit / 1.5}><RadioFace {screen} scale={1.5} disabled={!connected} {asleep} /></div>
+        <div style:zoom={fit / 1.5}>
+          {#if rm08}<Rm08Face {screen} scale={1.5} disabled={!connected} {asleep} />{:else}<RadioFace {screen} scale={1.5} disabled={!connected} {asleep} />{/if}
+        </div>
       {:else}
-        <div class="bare" onwheel={wheel} title={asleep ? "The radio's screen is dark" : undefined} class:asleep style:width={`${240 * fit}px`} style:height={`${320 * fit}px`}>
+        <div class="bare" onwheel={wheel} title={asleep ? "The radio's screen is dark" : undefined} class:asleep style:width={`${screenW * fit}px`} style:height={`${screenH * fit}px`}>
           <div style:transform={`scale(${fit})`} style:transform-origin="0 0">{@render screen()}</div>
         </div>
       {/if}

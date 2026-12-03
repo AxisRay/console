@@ -1,10 +1,7 @@
 import { saveDownload, type SaveResult } from "./download";
-// The drawn screen as a PNG at the radio's 240 x 320 (or 2x): the Live View's screen element rasterised through an
+// The drawn screen as a PNG at the radio's own size (240 x 320, the RM-08's 320 x 240; or 2x): the Live View's screen element rasterised through an
 // SVG foreignObject, with the page's own stylesheets, its colour tokens and Ferrite's fonts embedded, so the image is
 // what the Live View shows, not a redraw of it.
-
-const W = 240;
-const H = 320;
 
 let fontCss: Promise<string> | null = null;
 
@@ -63,8 +60,10 @@ function tokens(): string {
   return out.join(";");
 }
 
-/** The screen element (240 x 320 before any scaling) as a PNG, `scale` 1 or 2. */
-export async function screenPng(el: HTMLElement, scale = 1): Promise<Blob> {
+/** The screen element (the radio's pixels before any scaling: `size` [w, h], 240 x 320 by default) as a PNG,
+ *  `scale` 1 or 2. */
+export async function screenPng(el: HTMLElement, scale = 1, size: readonly [number, number] = [240, 320]): Promise<Blob> {
+  const [W, H] = size;
   const css = await pageCss();
   const wrap = document.createElement("div");
   wrap.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");

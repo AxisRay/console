@@ -1,14 +1,15 @@
 <script lang="ts">
-  // The radio's 240 x 320 portrait screen, drawn from the UI readback (LINK-19): a close look-alike of ferrite's
+  // The radio's screen (the RT-950 Pro's 240 x 320 portrait, the RM-08's 320 x 240 landscape), drawn from the UI readback (LINK-19): a close look-alike of ferrite's
   // screens (home's cards, lists, help, toasts, the hint bar), not pixel-identical. The pixel mirror (SCREEN) gets
   // its own source (PixelScreen.svelte); this one stays as the fallback and for Bluetooth.
   import type { Kv, ScreenItem, Ui, UiLine } from "../core";
   import { PALETTE, screenPalette } from "../core";
 
-  let { ui }: { ui: Ui } = $props();
+  // The screen's size in pixels as the radio is used (the connected radio's model; the RT-950 Pro's by default).
+  let { ui, w = 240, h = 320 }: { ui: Ui; w?: number; h?: number } = $props();
 
-  const W = 240;
-  const H = 320;
+  const W = $derived(w);
+  const H = $derived(h);
   const BAR = 20;
   const HINTS = 22;
   const ROW = 22;
@@ -21,6 +22,9 @@
   const title = $derived(ui.screen?.title || (ui.screen?.id === "Home" ? s(bar.call) : ui.screen?.name) || "");
   const clock = $derived(s(bar.clock) === "-" || !bar.clock ? s(bar.call) : s(bar.clock) + (n(bar.utc) === 1 ? "Z" : ""));
   const battery = $derived(n(bar.battery));
+  // A fixed supply (the RM-08): `supply` (mV) and `tier` (0 normal, 1 amber, 2 red) in place of the battery.
+  const supply = $derived(bar.supply === undefined || bar.supply === "" ? null : n(bar.supply));
+  const tier = $derived(n(bar.tier));
   const dark = $derived(n(ui.state.dark) === 1);
   const cards = $derived(ui.cards);
   const hasCards = $derived(cards.length > 0);
@@ -180,9 +184,13 @@
       {#if n(bar.inbox)}<span title="Messages">✉{n(bar.inbox) > 1 ? n(bar.inbox) : ""}</span>{/if}
       {#if bar.gps && bar.gps !== "off"}<span class:dim={bar.gps !== "fix"} title="GPS {bar.gps}">⌖</span>{/if}
       {#if n(bar.bt_on)}<span class="bt" class:on={n(bar.bt) === 1} title={n(bar.bt) ? "Bluetooth connected" : "Bluetooth on"}>ᛒ</span>{/if}
-      <span class="batt" class:low={n(bar.low) === 1} title={`Battery ${battery}%`}>
-        <span class="fill" style:width={`${Math.max(0, Math.min(100, battery))}%`}></span>
-      </span>
+      {#if supply !== null}
+        <span class="volts" class:amber={tier === 1} class:red={tier >= 2} title={`Supply ${(supply / 1000).toFixed(1)} V`} data-k="supply">{(supply / 1000).toFixed(1)}V</span>
+      {:else}
+        <span class="batt" class:low={n(bar.low) === 1} title={`Battery ${battery}%`}>
+          <span class="fill" style:width={`${Math.max(0, Math.min(100, battery))}%`}></span>
+        </span>
+      {/if}
     </span>
   </div>
 
@@ -194,7 +202,7 @@
         {/each}
       </div>
     {:else if hasCards}
-      <div class="cards">
+      <div class="cards" class:landscape={W > H}>
         {#each cards as c (c.slot)}
           {@const slot = s(c.slot)}
           {@const st = s(c.state)}
@@ -421,6 +429,15 @@
     height: 3px;
     background: var(--text);
   }
+  .volts {
+    font-weight: 700;
+  }
+  .volts.amber {
+    color: var(--amber);
+  }
+  .volts.red {
+    color: var(--red);
+  }
   .batt .fill {
     background: var(--green);
     height: 100%;
@@ -450,6 +467,15 @@
     flex-direction: column;
     gap: 4px;
     padding: 4px 5px;
+  }
+  /* A landscape screen (the RM-08): the active card across, the other two side by side under it. */
+  .cards.landscape {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .cards.landscape .card.active {
+    grid-column: 1 / 3;
+    order: -1;
   }
   .card {
     border: 1px solid var(--line);

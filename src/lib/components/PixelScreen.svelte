@@ -3,11 +3,12 @@
 </script>
 
 <script lang="ts">
-  // The pixel mirror's slot (LINK-18): the radio's real 240 x 320 pixels, once the cable's SCREEN message exists
+  // The pixel mirror's slot (LINK-18): the radio's real pixels (240 x 320; the RM-08's 320 x 240), once the cable's SCREEN message exists
   // (another agent is building it in the firmware). A frame source hands it RGB565 pixels (the panel's own format)
   // in rectangles; this draws them. Nothing feeds it yet: LiveView.svelte uses ReadbackScreen until a source exists.
   //
   // TODO(SCREEN): add a `screen.ts` source next to link.ts that subscribes to SCREEN and calls `draw` per rectangle.
+  let { w = 240, h = 320 }: { w?: number; h?: number } = $props();
   let canvas: HTMLCanvasElement | undefined = $state();
 
   /** Draws one rectangle of RGB565 pixels. */
@@ -26,13 +27,11 @@
   }
 </script>
 
-<canvas bind:this={canvas} width="240" height="320" aria-label="The radio's screen, mirrored pixel for pixel"></canvas>
+<canvas bind:this={canvas} width={w} height={h} style:width={`${w}px`} style:height={`${h}px`} aria-label="The radio's screen, mirrored pixel for pixel"></canvas>
 
 <style>
   canvas {
     display: block;
-    width: 240px;
-    height: 320px;
     image-rendering: pixelated;
     background: #000;
   }
