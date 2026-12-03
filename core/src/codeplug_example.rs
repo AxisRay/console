@@ -343,11 +343,14 @@ fn no_pin_in_the_settings_part() {
     let rec = record_of(&s);
     // The Node test (tests/unit/codeplug.test.ts) saves a whole codeplug from this record: kept as a fixture.
     let hex: String = rec.iter().map(|b| format!("{b:02x}")).collect();
-    let path = dir().join("settings-with-pin.hex");
-    if std::env::var("FERRITE_WRITE_CODEPLUG_EXAMPLE").is_ok() {
-        std::fs::write(&path, &hex).unwrap();
+    // The fixture is the RT-950 Pro's record (the Node test runs the default core); the RM-08's build has its own.
+    if !cfg!(feature = "radio-rm08") {
+        let path = dir().join("settings-with-pin.hex");
+        if std::env::var("FERRITE_WRITE_CODEPLUG_EXAMPLE").is_ok() {
+            std::fs::write(&path, &hex).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), hex, "settings-with-pin.hex (FERRITE_WRITE_CODEPLUG_EXAMPLE=1)");
     }
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), hex, "settings-with-pin.hex (FERRITE_WRITE_CODEPLUG_EXAMPLE=1)");
     let part = settings::codeplug_part(&rec, &ex, SAVED, radio());
     fn keys(v: &serde_json::Value, out: &mut Vec<String>) {
         match v {

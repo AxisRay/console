@@ -42,6 +42,16 @@ pub const RADIO_ONLY: &str = "changes only on the radio";
 const MANY: usize = 64;
 /// What `set` is given to make it list a setting's values (or say why it can't).
 pub(crate) const NOT_A_VALUE: &str = "~~~";
+/// Ferrite's UI rule 13 (a feature one radio lacks): the menu keeps the number on every radio, greyed with the
+/// radio that has it ("RM-08 only": 0 7 3 4 Drive view on the RT-950 Pro; "RT-950 only": 0 7 7 1 Battery Save on
+/// the RM-08). The terminal's `set` refuses it in those words, and its dump leaves it out; Console shows the row read
+/// only with the same words, so a number means the same thing everywhere.
+pub const OTHER_RADIO_ONLY: [&str; 2] = ["RT-950 only", "RM-08 only"];
+
+/// Rule 13's reason when `err` (a `set` refusal) is one, else None.
+pub(crate) fn other_radio_only(err: &str) -> Option<&'static str> {
+    OTHER_RADIO_ONLY.into_iter().find(|w| err.ends_with(w))
+}
 
 struct Bytes(Vec<u8>);
 
@@ -1072,8 +1082,29 @@ pub fn view(rec: &[u8], ex: &Extras) -> View {
             }
             let class = class_of(&p).unwrap_or(Class { in_record: false, first: None, linked: None });
             if !class.in_record {
+                // Rule 13: another radio's setting (Battery Save on the RM-08): its row, read only, with the reason.
+                let other = if aprs.contains(&p) {
+                    None
+                } else {
+                    sc.load(&s);
+                    sc.set(&p, NOT_A_VALUE).err().and_then(|e| other_radio_only(&e))
+                };
                 if aprs.contains(&p) {
                     on_aprs.push(name);
+                } else if let Some(why) = other {
+                    groups[g].items.push(Item {
+                        id: id.clone(),
+                        path: id,
+                        name: name.into(),
+                        sub: sub.into(),
+                        help,
+                        value: got.value,
+                        changed: false,
+                        kind: Kind::Readonly,
+                        choices: Vec::new(),
+                        hint: String::new(),
+                        note: why.into(),
+                    });
                 } else if !got.value.is_empty() {
                     radio_only[g].push(name);
                 }
@@ -1278,7 +1309,8 @@ pub fn plan(base: &[u8], base_ex: &Extras, want: &[u8], want_ex: &Extras) -> Pla
         let only = |e: &Extras| -> Extras { e.iter().filter(|(k, _)| page.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect() };
         // Checked here with `set` lines on the scratch radio; the radio itself gets the radio record (decision 347).
         let cmds = term_cmds(&only(base_ex), &only(want_ex));
-        if let Some(r) = radio_write(&only(base_ex), &only(want_ex)) {
+        // A value this page doesn't show (0 7 7 1 Battery Save on the RM-08, UI rule 13) goes back as the radio has it.
+        if let Some(r) = radio_write(base_ex, &only(want_ex)) {
             ops.push(Op { kind: "write", what: "radio", number: 0, msg: msg::WRITE, payloads: write_payloads(what::RADIO, 0, &r) });
         }
         // ACARS-3.2, LINK-74: your own ACARS frequencies, their own record
@@ -1679,6 +1711,9 @@ mod tests {
         }
     }
 
+    /// Ferrite's crates built for the RM-08 (`--features radio-rm08`): its menu differs where UI rule 13 says.
+    const RM08_BUILD: bool = ferrite_core::model::MODEL.id == crate::model::RM08;
+
     fn changed_radio() -> Settings {
         let mut s = Settings::DEFAULT;
         s.set_callsign(b"n0call");
@@ -1770,8 +1805,10 @@ mod tests {
             let i = item(&v, id);
             assert!(i.kind != Kind::Readonly, "{id}: {:?} {}", i.kind, i.note);
         }
-        let lpm = set(&rec, "0 7 7 3", "30 %").unwrap();
-        assert_eq!(settings_of(&lpm).lpm_below, 30);
+        // The RT-950 Pro's battery percent, the RM-08's supply volts (tenths: `settings::LPM_BELOW_DV`).
+        let (below, raw) = if RM08_BUILD { ("12.0 V", 120) } else { ("30 %", 30) };
+        let lpm = set(&rec, "0 7 7 3", below).unwrap();
+        assert_eq!(settings_of(&lpm).lpm_below, raw);
         // Typed: the pager frequency (0 4 2 3 since Pager mode: 0 4 2 2 is Decode, DEC-20).
         assert_eq!(item(&v, "0 4 2 3").kind, Kind::Text);
         assert_eq!(item(&v, "0 4 2 2").kind, Kind::Pick);
@@ -1792,7 +1829,17 @@ mod tests {
         let watch = item(&v, "0 1 1");
         assert_eq!((watch.kind, watch.value.as_str()), (Kind::Pick, "A+B"));
         assert!(watch.choices.contains(&"Off".to_string()));
-        assert_eq!(item(&v, "0 7 7 1").kind, Kind::Pick);
+        if RM08_BUILD {
+            // UI rule 13: no Battery Save on a 13.8 V supply; the row says whose it is.
+            let b = item(&v, "0 7 7 1");
+            assert_eq!((b.kind, b.note.as_str(), b.value.as_str()), (Kind::Readonly, "RT-950 only", "Off"));
+            assert!(set(&rec, "0 7 7 1", "Level 1").unwrap_err().contains("RT-950 only"));
+        } else {
+            assert_eq!(item(&v, "0 7 7 1").kind, Kind::Pick);
+            // UI rule 13: the RM-08's drive view, read only here with its words.
+            let d = item(&v, "0 7 3 4");
+            assert_eq!((d.kind, d.note.as_str()), (Kind::Readonly, "RM-08 only"));
+        }
         // WATCH-17.3's middle dot and TONE-5's degree sign as the radio writes them (the terminal's answers can't).
         assert_eq!(item(&v, "0 5 9 7").choices, ["APRS first", "A\u{b7}B first"]);
         assert!(item(&v, "0 8 8 3").choices.contains(&"120\u{b0}".to_string()));
@@ -1920,17 +1967,19 @@ mod tests {
     /// A setting the settings record doesn't carry (Battery Save): changed as the terminal's `set` on the scratch
     /// radio, written as the radio record (LINK-66, decision 347), read back from it; the settings record isn't
     /// written for it.
+    /// (The RM-08 has no Battery Save, UI rule 13: its build checks the same with the message sound, 0 7 5 5.)
     #[test]
     fn term_setting_write_and_read_back() {
+        let (id, was, to) = if RM08_BUILD { ("0 7 5 5", "Packet", "Droid") } else { ("0 7 7 1", "Level 1", "Level 3") };
         let s = changed_radio();
         let mut radio = radio_with(s);
         let base = read_over_link(&mut radio);
         let bex = read_extras(&mut radio);
-        assert_eq!(bex.get("0 7 7 1").map(String::as_str), Some("Level 1"));
-        let (want, wex) = super::set(&base, &bex, "0 7 7 1", "Level 3").unwrap();
+        assert_eq!(bex.get(id).map(String::as_str), Some(was));
+        let (want, wex) = super::set(&base, &bex, id, to).unwrap();
         assert_eq!(want, base);
-        assert_eq!(item(&super::view(&want, &wex), "0 7 7 1").value, "Level 3");
-        assert!(super::set(&base, &bex, "0 7 7 1", "Level 9").is_err());
+        assert_eq!(item(&super::view(&want, &wex), id).value, to);
+        assert!(super::set(&base, &bex, id, "Level 9").is_err());
         let p = super::plan(&base, &bex, &want, &wex);
         assert!(p.problems.is_empty(), "{:?}", p.problems);
         assert_eq!(p.ops.iter().map(|o| o.what).collect::<Vec<_>>(), ["radio"], "the radio record alone (decision 347)");
@@ -1960,8 +2009,8 @@ mod tests {
         assert!(restore(&serde_json::Value::Object(old).to_string()).unwrap().1.extras.is_empty());
         // Not read (an older firmware's dump without it): shown, read only, never sent.
         let v = super::view(&base, &Extras::new());
-        assert_eq!((item(&v, "0 7 7 1").kind, item(&v, "0 7 7 1").note.as_str()), (Kind::Readonly, NOT_READ));
-        assert!(super::set(&base, &Extras::new(), "0 7 7 1", "Off").is_err());
+        assert_eq!((item(&v, id).kind, item(&v, id).note.as_str()), (Kind::Readonly, NOT_READ));
+        assert!(super::set(&base, &Extras::new(), id, "Off").is_err());
     }
 
     /// The drift check: every setting the radio's menu has (ferrite's `SETTINGS` table, as the terminal's `dump`
@@ -2010,12 +2059,17 @@ mod tests {
         // weather location codes, the fixed positions (`set` takes them typed), the callsign, Extend TX, the PIN
         // lock's three and the region (LINK-5: read only here); auto reply's page (APRS-57: its own rows, MENU 0 5 9 9);
         // message retries (APRS-13.6: the Messages options' row).
+        // UI rule 13: the other radio's setting, greyed on this one's menu (its number kept) and so not in its dump:
+        // shown read only with the radio's words (0 7 3 4 Drive view, the RM-08's; 0 7 7 1 Battery Save, the RT-950's).
+        let (greyed, why) = if RM08_BUILD { ("0 7 7 1", "RT-950 only") } else { ("0 7 3 4", "RM-08 only") };
+        assert_eq!((console[greyed].kind, console[greyed].note.as_str()), (Kind::Readonly, why), "{greyed}");
         let extra: Vec<&String> = console.keys().filter(|id| !radio_list.contains_key(*id)).collect();
-        assert_eq!(
-            extra,
-            ["0 4 5 2", "0 5 5 5", "0 6 9", "0 8 6 1", "0 8 8 4", "0 9 3 1", "0 9 3 2", "0 9 3 3", "0 9 4", "reply.delay", "reply.text", "reply.to", "retries"],
-            "rows Console shows that aren't in the radio's settings list"
-        );
+        let mut want = vec![
+            "0 4 5 2", "0 5 5 5", "0 6 9", "0 8 6 1", "0 8 8 4", "0 9 3 1", "0 9 3 2", "0 9 3 3", "0 9 4", "reply.delay", "reply.text", "reply.to", "retries",
+        ];
+        want.push(greyed);
+        want.sort();
+        assert_eq!(extra, want, "rows Console shows that aren't in the radio's settings list");
         // Editable in Console exactly when the radio takes a change over the link: another of its choices (or the
         // typed value again), sent as `set` over `CMD`, then shown by the dump; a read-only one refused.
         for (id, value) in &radio_list {

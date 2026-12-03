@@ -995,8 +995,10 @@ mod tests {
 
     /// The simulator's layout 2 chip for Console's end-to-end test of Finish the update (`tests/e2e/fixtures/
     /// layout2-chip.bin`: [`build`]'s chip from 0x02C000 to 0x08CFFF; the simulated chip holds no layout 2 scratch
-    /// ring, so the pending rewrite isn't in it). `FERRITE_WRITE_MIGRATE_FIXTURE=1` writes it again.
+    /// ring, so the pending rewrite isn't in it). `FERRITE_WRITE_MIGRATE_FIXTURE=1` writes it again. The RT-950 Pro's
+    /// (the e2e test runs its simulator): not checked in the RM-08's build, whose settings record differs.
     #[test]
+    #[cfg(not(feature = "radio-rm08"))]
     fn e2e_fixture_is_the_built_chip() {
         let b = build();
         let low = &b.copy.regions[0].1;
