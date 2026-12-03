@@ -7,6 +7,7 @@
   import ConnectModal from "./lib/components/ConnectModal.svelte";
   import NativePicker from "./lib/components/NativePicker.svelte";
   import { isTauri } from "./lib/transport/native";
+  import { demoRadio } from "./lib/transport/demo";
   import { DEV_TOOLS } from "./lib/devtools";
   import Wordmark from "./lib/components/Wordmark.svelte";
   import LiveView from "./lib/pages/LiveView.svelte";
@@ -41,7 +42,7 @@
   import PagerNames from "./lib/pages/PagerNames.svelte";
   import { satellites } from "./lib/satellites.svelte";
   import { lists } from "./lib/lists.svelte";
-  import { loadCore, P } from "./lib/core";
+  import { loadCore, P, RM08, RT950 } from "./lib/core";
   import { radio } from "./lib/radio.svelte";
   import { aprs } from "./lib/aprs.svelte";
   import { aprsSettings } from "./lib/aprsSettings.svelte";
@@ -159,6 +160,8 @@
   const unwritten = (id: string) =>
     id === "channels" ? channels.pending : id === "settings" ? settings.dirty.size + lists.dtmf.pending : id === "aprs" ? lists.quick.pending + lists.waypoints.pending : id === "decoders" ? lists.pager.pending : 0;
   if (DEV_TOOLS && params.has("demo")) {
+    // ?demo=rm08: the demo radio as an RM-08 (the RM-08's core, its screen, keys and supply)
+    demoRadio.model = params.get("demo") === "rm08" ? RM08 : RT950;
     void radio.connect("demo").then(async () => {
       for (const k of (params.get("press") ?? "").split(",").filter(Boolean)) {
         await new Promise((r) => setTimeout(r, 300));

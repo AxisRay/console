@@ -1,4 +1,4 @@
-// Builds the Rust core for the browser: cargo (wasm32), then wasm-bindgen's JS glue into src/core-wasm/ (not in git).
+// Builds the Rust core for the browser, once per radio: cargo (wasm32), then wasm-bindgen's JS glue into src/core-wasm/ (not in git).
 // Needs the wasm32-unknown-unknown target (rust-toolchain.toml adds it) and wasm-bindgen-cli at the exact version
 // wasm/Cargo.toml pins: `cargo install wasm-bindgen-cli --version 0.2.129 --locked`.
 import { execFileSync } from "node:child_process";
@@ -24,14 +24,24 @@ const run = (cmd, args) => execFileSync(cmd, args, { stdio: "inherit" });
 // parent becomes ".", the home folder (cargo's registry, rustup's sources) "~". The last matching prefix wins.
 const remap = [`--remap-path-prefix=${homedir()}=~`, `--remap-path-prefix=${resolve(process.cwd(), "..")}=.`];
 process.env.RUSTFLAGS = [process.env.RUSTFLAGS, ...remap].filter(Boolean).join(" ");
-run("cargo", ["build", "-p", "ferrite-console-wasm", "--target", "wasm32-unknown-unknown", "--profile", "wasm"]);
-// Where cargo put it: CARGO_TARGET_DIR when set (the Linux build box uses its own), not always target/. Reading
+// Two cores, one a radio (core/src/model.rs): Ferrite's crates are compiled for one radio, so the RT-950 Pro's
+// (core.js, the default: the dev server, the tests, the apps load it first) and the RM-08's (core-rm08.js, the
+// `radio-rm08` feature; src/lib/core.ts loads it once HELLO names an RM-08). The RM-08's builds in its own target
+// folder: in one, cargo would unify the features and the RT-950's core would come out an RM-08's.
+// Where cargo puts them: CARGO_TARGET_DIR when set (the Linux build box uses its own), not always target/. Reading
 // target/ there took the last Windows build's core: Linux 0.8.5 shipped 0.8.4's, and failed on an older radio.
 const targetDir = process.env.CARGO_TARGET_DIR || "target";
-run("wasm-bindgen", [
-  `${targetDir}/wasm32-unknown-unknown/wasm/ferrite_console_wasm.wasm`,
-  "--target", "web", "--out-dir", "src/core-wasm", "--out-name", "core",
-  // A third of the file, only for stack traces. Stripped here, not by cargo (strip = "symbols"), which would drop
-  // target_features too and turn wasm-bindgen's returns back to the slower, larger glue without multivalue.
-  "--remove-name-section", "--remove-producers-section",
-]);
+const cores = [
+  { out: "core", dir: targetDir, features: [] },
+  { out: "core-rm08", dir: `${targetDir}/rm08`, features: ["--features", "radio-rm08"] },
+];
+for (const c of cores) {
+  run("cargo", ["build", "-p", "ferrite-console-wasm", "--target", "wasm32-unknown-unknown", "--profile", "wasm", "--target-dir", c.dir, ...c.features]);
+  run("wasm-bindgen", [
+    `${c.dir}/wasm32-unknown-unknown/wasm/ferrite_console_wasm.wasm`,
+    "--target", "web", "--out-dir", "src/core-wasm", "--out-name", c.out,
+    // A third of the file, only for stack traces. Stripped here, not by cargo (strip = "symbols"), which would drop
+    // target_features too and turn wasm-bindgen's returns back to the slower, larger glue without multivalue.
+    "--remove-name-section", "--remove-producers-section",
+  ]);
+}

@@ -1,7 +1,10 @@
 // The demo radio: the Rust core's DemoRadio (core/src/demo.rs) answering in memory, a few milliseconds late as a
 // cable would. For trying Console, and its UI, with no radio.
-import { DemoRadio } from "../core";
+import { newDemoRadio, RT950, useCoreFor, type DemoRadio } from "../core";
 import { sleep, type Transport } from "./types";
+
+/** Which radio the demo is (`?demo=rm08`: an RM-08, from the RM-08's core; else the RT-950 Pro). */
+export const demoRadio = { model: RT950 };
 
 export class DemoTransport implements Transport {
   readonly kind = "demo" as const;
@@ -9,7 +12,13 @@ export class DemoTransport implements Transport {
   readonly slow = false;
   onData: (b: Uint8Array) => void = () => {};
   onClose: (why: string) => void = () => {};
-  private radio = new DemoRadio();
+  private radio: DemoRadio = newDemoRadio();
+
+  /** The demo radio of `demoRadio.model`, from the core built for it. */
+  static async open(): Promise<DemoTransport> {
+    await useCoreFor(demoRadio.model);
+    return new DemoTransport();
+  }
 
   async write(bytes: Uint8Array) {
     const out = this.radio.feed(bytes);

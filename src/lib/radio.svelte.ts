@@ -3,7 +3,7 @@
 // and on Bluetooth the radio's own compact updates (LINK-47, LINK-48) through a subscription (LINK-46), which also
 // carries the APRS events the APRS pages ask for.
 import { debugLog } from "./debuglog";
-import { LiveClient, loadCore, P, parseEvent, parseUi, stateMerge, stateParse, tunePayload, type AprsEvent, type Hello, type Info, type RadioNow, type TuneOp, type Ui } from "./core";
+import { loadCore, modelById, newLiveClient, P, parseEvent, RM08, useCoreFor, type LiveClient, type RadioModel, parseUi, stateMerge, stateParse, tunePayload, type AprsEvent, type Hello, type Info, type RadioNow, type TuneOp, type Ui } from "./core";
 import { Link, RadioError, TimeoutError } from "./link";
 import { cablePrefs } from "./cablePrefs.svelte";
 import { LossWatch } from "./bleStep";
@@ -48,6 +48,9 @@ class Radio {
   opened = $state(false);
   baud = $state<number | null>(null);
   hello = $state<Hello | null>(null);
+  /** The radio connected (core/src/model.rs): from HELLO's model byte (none: the RT-950 Pro), or a USB connection
+   *  (an RM-08) before it; null while not connected. Its screen, keys, supply and what Console may do follow it. */
+  model = $state<RadioModel | null>(null);
   info = $state<Info | null>(null);
   ui = $state<Ui | null>(null);
   /** LINK-67: the radio state (the radio, each slot) while something wants it (`want(who, SUB_STATE)`); null
@@ -112,7 +115,7 @@ class Radio {
   private resync = false;
   private lastEvSeq: number | null = null;
   private lastUiAt = 0;
-  private live_: InstanceType<typeof LiveClient> | null = null;
+  private live_: LiveClient | null = null;
   private evLog: [number, number][] = [];
   /** Disconnecting: no more subscriptions. */
   private leaving = false;
@@ -129,6 +132,15 @@ class Radio {
   /** The link while connected (channel programming uses it directly); never for a radio on another protocol. */
   get connectedLink(): Link | null {
     return this.phase === "connected" ? this.link : null;
+  }
+
+  /** Why Console doesn't write this radio's memory (channels, zones, settings, lists), or null when it does: the
+   *  RM-08's Ferrite writes no SPI flash yet. The pages grey their Write buttons with it; the link refuses such
+   *  writes before the first frame (link.ts `WritesRefused`). */
+  get writeRefusal(): string | null {
+    const m = this.model;
+    if (!m || m.spi_writes) return null;
+    return `Writing to the ${m.name} isn't supported yet: Ferrite on it doesn't write the radio's memory. Reading, editing and saving to a file work.`;
   }
 
   /** Decision 385: the radio speaks another link protocol: why, and which side needs the update; null otherwise. */
@@ -309,6 +321,12 @@ class Radio {
       this.kind = t.kind;
       this.label = t.label;
       this.reopen = t.reopen ? () => t.reopen!() : null;
+      // A USB connection (stock's HID identity, 2E3C:5745) is an RM-08 before any HELLO: its core from the start.
+      // ("usb" is the HID transport's kind: the transport itself comes separately.)
+      if ((t.kind as string) === "usb") {
+        await useCoreFor(RM08);
+        this.model = modelById(RM08);
+      }
       const link = new Link(t); // decision 408: no compression on the cable (Link's own default)
       link.onLoss = () => this.loss(gen);
       link.onRate = (rate) => {
@@ -332,6 +350,12 @@ class Radio {
           );
         throw e;
       }
+      // The radio (HELLO's model byte): Console's facts for it, and the core built for it (help texts, settings).
+      const model = modelById(hello.model);
+      if (!model) throw new Error(`This radio (model ${hello.model}) is newer than this Console: update Console.`);
+      await useCoreFor(model.id);
+      this.model = model;
+      link.writesRefused = this.writeRefusal;
       this.hello = hello;
       if (!link.current) {
         // Decision 385: another protocol: kept open for Firmware Update only (no INFO, no faster rate, no events)
@@ -424,7 +448,7 @@ class Radio {
     this.phase = "connected";
     this.lastEvSeq = null;
     this.live_?.free();
-    this.live_ = new LiveClient();
+    this.live_ = newLiveClient();
     link.onEvent = (seq, p) => {
       if (gen === this.generation) this.event(seq, p);
     };
@@ -509,15 +533,15 @@ class Radio {
     this.now = stateParse(rec);
   }
 
-  /** UPD-29: the battery in percent by one `STATE` read (the live state's when something already wants it); null
-   *  when it can't be read (not connected, a radio on another link protocol, no answer). */
-  async battery(): Promise<number | null> {
+  /** UPD-29: the radio's power by one `STATE` read (the live state's when something already wants it): the
+   *  battery's percent, and its (or a fixed supply's) mV; null when it can't be read. */
+  async power(): Promise<{ pct: number; mv: number } | null> {
     const link = this.link;
     if (!link || this.phase !== "connected") return null;
-    if (this.now) return this.now.battery_pct;
+    if (this.now) return { pct: this.now.battery_pct, mv: this.now.battery_mv };
     try {
-      const rec = await link.ok(P.msg.STATE, new Uint8Array(), 3000);
-      return stateParse(rec)?.battery_pct ?? null;
+      const s = stateParse(await link.ok(P.msg.STATE, new Uint8Array(), 3000));
+      return s ? { pct: s.battery_pct, mv: s.battery_mv } : null;
     } catch {
       return null;
     }
@@ -786,6 +810,7 @@ class Radio {
     this.now = null;
     this.stateRec = new Uint8Array();
     this.hello = null;
+    this.model = null;
     this.info = null;
     this.baud = null;
     this.kind = null;

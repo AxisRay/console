@@ -20,7 +20,7 @@ export const provider: TransportProvider = {
     };
   },
   async open(kind: TransportKind): Promise<Transport> {
-    if (kind === "demo") return new DemoTransport();
+    if (kind === "demo") return DemoTransport.open();
     if (kind === "cable" && webSerial()) return WebSerialTransport.request();
     if (kind === "bluetooth" && webBluetooth()) return WebBluetoothTransport.request();
     if (isTauri()) return NativeTransport.open(kind);

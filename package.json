@@ -12,6 +12,7 @@
     "build": "npm run wasm && npm run fonts && vite build",
     "preview": "vite preview",
     "test": "cargo test -p ferrite-console-core && node --test tests/unit/",
+    "test:rm08": "cargo test -p ferrite-console-core --features radio-rm08 --target-dir target/rm08 -- model:: keys:: demo:: answers::",
     "e2e": "npm run wasm && npm run fonts && VITE_DEV_TOOLS=1 vite build && playwright test",
     "e2e:run": "playwright test",
     "e2e:xeon": "tools/e2e-xeon.sh",
