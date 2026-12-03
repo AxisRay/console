@@ -3,6 +3,7 @@
   import { theme, type ThemeMode } from "../theme.svelte";
   import { firmware } from "../firmware.svelte";
   import { migrate } from "../migrate.svelte";
+  import { rm08panel } from "../rm08panel.svelte";
   import type { TransportKind } from "../transport";
   import { bridgeEnabled, bridgeUrl } from "../transport/bridge";
   import { DEV_TOOLS } from "../devtools";
@@ -38,12 +39,16 @@
       return radio.notAnswering
         ? { dot: "bad", text: `${radio.label}: the radio isn't answering` }
         : { dot: "ok", text: `Connected: ${radio.label}` };
+    if (radio.usbFound)
+      return { dot: "bad", text: radio.usbFound.firmware === "stock" ? "RM-08 on its stock firmware (USB): see Firmware" : "RM-08 not answering over USB: see Firmware" };
     return { dot: "off", text: "Disconnected" };
   });
 
   const buttons: { kind: TransportKind; name: string; how: string }[] = [
     { kind: "cable", name: "Connect with cable", how: "Connect over the programming cable" },
     { kind: "bluetooth", name: "Connect with Bluetooth", how: "Connect over the radio's Bluetooth" },
+    // The RM-08's USB HID: only where WebHID or the desktop app's hidapi is there.
+    ...(radio.available().usb === true ? [{ kind: "usb" as TransportKind, name: "Connect with USB", how: "Connect an RM-08 over its USB-C DATA port" }] : []),
     ...(DEV_TOOLS ? [{ kind: "demo" as TransportKind, name: "Demo radio", how: "A simulated radio (developer builds)" }] : []),
   ];
 
@@ -113,7 +118,7 @@
     {:else}
       <button
         class="btn"
-        disabled={firmware.running || migrate.running}
+        disabled={firmware.running || migrate.running || !!rm08panel.busy}
         title={firmware.running || migrate.running ? `${migrate.running ? "Finish the update" : "Firmware Update"} is using the cable: wait until it is done` : undefined}
         onclick={() => radio.disconnect()}>Disconnect</button
       >

@@ -36,6 +36,11 @@ export type UsbFirmware = "ferrite" | "stock" | "other" | "silent";
 
 export class UsbOpenError extends Error {
   readonly firmware: UsbFirmware;
+  /** The same device again (no chooser), for the stock-side jobs (rm08usb.ts) once the link wasn't there: set
+   *  where the carrier can do it. */
+  reopen?: () => Promise<ReportPort>;
+  /** What carried it ("USB (RM-08)", the bridge's name). */
+  label = "";
   constructor(firmware: UsbFirmware, message: string) {
     super(message);
     this.firmware = firmware;
@@ -184,9 +189,23 @@ export class HidTransport implements Transport {
     } catch (e) {
       t.closing = true;
       await port.close().catch(() => {});
+      if (e instanceof UsbOpenError) {
+        e.label = port.label;
+        if (port.reopen) e.reopen = () => port.reopen!();
+      }
       throw e;
     }
     return t;
+  }
+
+  /** The report port under the link, handed over for one of the stock-side jobs (the update's 'U' and the
+   *  flasher, rm08usb.ts): the link reads nothing more, and the port's closing is the job's. */
+  reports(): ReportPort {
+    this.closing = true;
+    this.port.onReport = () => {};
+    this.port.onClose = () => {};
+    this.link.free();
+    return this.port;
   }
 
   write(bytes: Uint8Array): Promise<void> {

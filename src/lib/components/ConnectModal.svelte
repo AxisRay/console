@@ -18,6 +18,8 @@
   const ways: { kind: TransportKind; name: string; line: string }[] = [
     { kind: "cable", name: "Cable", line: "The programming cable. Everything works over it, firmware updates too." },
     { kind: "bluetooth", name: "Bluetooth", line: "No cable: Live View, channels, settings and APRS." },
+    // The RM-08's USB-C DATA port (WebHID, or the desktop app's hidapi): offered only where it can open.
+    ...(avail.usb === true ? [{ kind: "usb" as TransportKind, name: "USB (RM-08)", line: "The RM-08's USB-C DATA port: Live View, reading, firmware updates." }] : []),
     ...(DEV_TOOLS ? [{ kind: "demo" as TransportKind, name: "Demo radio", line: "A simulated radio (developer builds)." }] : []),
   ];
 
@@ -33,6 +35,13 @@
   function install() {
     radio.error = "";
     location.hash = "#/install";
+    onclose();
+  }
+
+  /** An RM-08 found over USB without Ferrite: its options are on the Firmware page. */
+  function toFirmware() {
+    radio.error = "";
+    location.hash = "#/firmware";
     onclose();
   }
 
@@ -73,7 +82,17 @@
         {/each}
       </div>
       {#if radio.phase === "connecting"}<p class="busy" role="status">Connecting…</p>{/if}
-      {#if radio.error}
+      {#if radio.usbFound && radio.phase === "idle"}
+        <div class="found" role="alert" data-k="usb-found">
+          {#if radio.usbFound.firmware === "stock"}
+            <p><strong>This RM-08 runs its stock firmware.</strong> Console let it go from the programming mode the connection put it in.</p>
+            <p>On the Firmware page: back up its stock settings, then install Ferrite.</p>
+          {:else}
+            <p><strong>The RM-08 didn't answer over USB.</strong> Is it on? A radio waiting in its bootloader (a blank screen after a failed update) doesn't answer: the Firmware page can update it.</p>
+          {/if}
+          <button class="btn primary" onclick={toFirmware}>Open Firmware</button>
+        </div>
+      {:else if radio.error}
         <div class="err" role="alert">
           <p>{radio.error}</p>
           {#if noAnswer}<p>Still on its stock firmware? <button class="link" onclick={install}>Install Ferrite</button> first.</p>{/if}
@@ -133,6 +152,20 @@
     margin: 0;
     font-size: 16px;
     text-align: center;
+  }
+  .found {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border: 1px solid var(--amber);
+    border-radius: 8px;
+  }
+  .found p {
+    margin: 0;
+  }
+  .found .btn {
+    align-self: flex-start;
   }
   .ways {
     display: flex;

@@ -11,7 +11,7 @@ import { DEV_TOOLS } from "../devtools";
 // target is "hid" and each binary frame is one whole 64-byte HID report (ID 0xF0 first), both ways, so Console's
 // own framing (hidpipe.ts, the core's usbhid.rs) runs exactly as over WebHID, and the stock-side jobs (rm08usb.ts)
 // can talk to the fake bootloader and stock app.
-import { HidLink, type ReportPort } from "./hidpipe.ts";
+import { HidLink, UsbOpenError, type ReportPort } from "./hidpipe.ts";
 import type { Transport } from "./types";
 
 export const BRIDGE_URL = "ws://127.0.0.1:8765";
@@ -101,10 +101,49 @@ export class BridgeTransport implements Transport {
       } catch (e) {
         t.closing = true;
         ws.close();
+        if (e instanceof UsbOpenError) {
+          e.reopen = () => BridgeHidPort.open(url);
+          e.label = t.label;
+        }
         throw e;
       }
     }
     return t;
+  }
+
+  /** The RM-08's USB (target "hid"): the bridge's reports handed over to a stock-side job (the update, rm08usb.ts);
+   *  the link reads nothing more. */
+  reports(): ReportPort {
+    if (!this.hid) throw new Error("Not an RM-08's USB.");
+    const ws = this.ws;
+    const url = this.url;
+    this.closing = true;
+    this.hid.free();
+    this.hid = null;
+    let closed = false;
+    const port: ReportPort = {
+      label: this.label,
+      onReport: () => {},
+      onClose: () => {},
+      send: async (r) => {
+        if (ws.readyState !== WebSocket.OPEN) throw new Error("The bridge is closed.");
+        ws.send(r);
+      },
+      close: async () => {
+        closed = true;
+        ws.close();
+      },
+      reopen: () => BridgeHidPort.open(url),
+    };
+    ws.onmessage = (m) => {
+      if (typeof m.data !== "string") return port.onReport(new Uint8Array(m.data as ArrayBuffer));
+      const c = JSON.parse(m.data) as Control;
+      if (c.closed && !closed) port.onClose(`Bridge: ${c.closed}`);
+    };
+    ws.onclose = (e) => {
+      if (!closed) port.onClose(`The bridge closed${e.reason ? `: ${e.reason}` : ""}.`);
+    };
+    return port;
   }
 
   private control(m: Control) {
