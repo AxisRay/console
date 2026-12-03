@@ -599,6 +599,7 @@ fn no_stock_write_commands_in_the_code() {
         "src/lib/transport/webhid.ts",
         "src/lib/transport/hidpipe.ts",
         "src/lib/transport/hidjob.ts",
+        "src-tauri/src/hid.rs",
     ];
     let pats = [
         "0x57", "0x13", "0x12", "0x10", "0x05", "b'W'", "b'T'", "b'X'", "'W'.charCodeAt", "0x54", "0x58", "AT+",

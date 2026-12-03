@@ -21,6 +21,8 @@ serde_json.workspace = true
 # The same core the web build runs as wasm: its link timing (BLE pieces and pacing, the cable rate).
 ferrite-console-core.workspace = true
 serialport = "4"
+# The RM-08's USB link (HID reports, 2E3C:5745): hid.rs. Linux: hidraw through libudev (libudev-dev to build).
+hidapi = "2"
 btleplug = "0.11"
 futures = "0.3"
 uuid = "1"
