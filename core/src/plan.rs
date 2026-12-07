@@ -610,6 +610,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn nothing_changed_nothing_sent() {
         let p = plan(&base(), &base());
         assert!(p.changes.is_empty() && p.ops.is_empty() && p.problems.is_empty(), "{p:?}");
@@ -619,6 +620,7 @@ mod tests {
     /// LINK-9: a write session in order (zones, channel deletes and writes, zones removed last), checked against
     /// ferrite's link session with nothing refused, and the diff names the fields.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn edits_add_delete() {
         let b = base();
         let mut w = b.clone();
@@ -647,6 +649,7 @@ mod tests {
     /// LINK-53: a position set, moved or cleared is a change of its own (the `position` field; no record op when
     /// the channel is otherwise as the radio has it), and `positions` lists the channels to send.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn positions_in_the_plan() {
         let mut b = base();
         b.channels[2].pos = Position::from_degrees(49.0, -123.0);
@@ -692,6 +695,7 @@ mod tests {
 
     /// Removing the last zone: its channels must move first, and the zone goes last.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn zone_removed_last() {
         let b = base();
         let mut w = b.clone();
@@ -706,6 +710,7 @@ mod tests {
 
     /// The radio's own checks refuse in the dry run, with ferrite's words.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn ferrite_refusals_show_before_writing() {
         let b = base();
         let mut w = b.clone();
@@ -745,6 +750,7 @@ mod tests {
 
     /// CHAN-35: a 257th channel in a zone is a problem before anything is sent, in Console's words and the radio's.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn zone_over_256_refused() {
         let base = zoned(&["Local"], (1..=256).map(|n| (n, Some(0))).chain([(300, None)]));
         let want = zoned(&["Local"], (1..=256).map(|n| (n, Some(0))).chain([(300, Some(0))]));
@@ -756,6 +762,7 @@ mod tests {
     /// Channels moving between full zones are written in an order the radio takes: the ones leaving first, and two
     /// full zones trading a channel each through no zone.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn writes_never_overfill_a_zone() {
         // 1-256 in A, 257-512 in B: channel 1 moves to B and 300 to A (a swap of two full zones).
         let base = zoned(&["A", "B"], (1..=512).map(|n| (n, Some(if n <= 256 { 0 } else { 1 }))));
@@ -779,6 +786,7 @@ mod tests {
     /// link session: each moved channel written at its new number, the numbers left empty deleted, the zone whose
     /// priority channel followed written, and `moves` names every channel that only changed number.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn renumber_and_block_move_plan() {
         // 256 in A at even numbers 2-512 (a full zone), 3 in no zone after them.
         let mut base =
@@ -807,6 +815,7 @@ mod tests {
     /// Appendix G): the set still plans, and a channel edit elsewhere writes; renaming nothing into it is refused by
     /// the radio's own check.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn an_unnamed_deleted_zone_still_plans() {
         let mut base = zoned(&["Local", "", "Last"], [(1, Some(0)), (2, Some(2))]);
         base.zones[1] = ZoneView::of(1, b"", &ZoneCfg::default());

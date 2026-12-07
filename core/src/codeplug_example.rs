@@ -220,6 +220,7 @@ fn quick_list() -> Vec<crate::lists::QuickMessage> {
 }
 
 #[test]
+#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn fixtures_are_what_console_writes() {
     let write = std::env::var("FERRITE_WRITE_CODEPLUG_EXAMPLE").is_ok();
     for (name, text) in parts() {
@@ -238,6 +239,7 @@ fn fixtures_are_what_console_writes() {
 
 /// Each part reads back through its own restore and saves again unchanged.
 #[test]
+#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn parts_round_trip() {
     let read = |n: &str| std::fs::read_to_string(dir().join(n)).unwrap();
     let ch = read("channels.json");

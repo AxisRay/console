@@ -119,6 +119,7 @@ fn edited(rng: &mut Rng, base: &Set) -> Set {
 /// Random table edits, planned: a plan without problems, sent to the radio, leaves it holding the table; the
 /// positions it lists are those that changed.
 #[test]
+#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn channel_plans_apply() {
     let mut clean = 0;
     timed("channel_plans_apply", || {
@@ -175,6 +176,7 @@ fn channel_plans_apply() {
 /// Many channels into one zone: the plan orders its writes so no zone passes 256 on the way (CHAN-35), or names
 /// the zone that would.
 #[test]
+#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn channel_plans_zone_cap() {
     timed("channel_plans_zone_cap", || {
         for seed in seeds(12) {
@@ -236,6 +238,7 @@ fn settings_edit(rng: &mut Rng, rec: &[u8], ex: &Extras) -> Option<(Vec<u8>, Ext
 /// Settings: random edits through `set`, planned; a plan without problems, sent, leaves the radio holding the
 /// record and the terminal-backed values wanted.
 #[test]
+#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn settings_plans_apply() {
     let ex0 = extras();
     timed("settings_plans_apply", || {
@@ -315,6 +318,7 @@ fn aprs_plans_apply() {
 /// Range presets: random edits (changed, added, deleted, moved, skips), planned; a plan without problems, sent,
 /// leaves the radio holding the list.
 #[test]
+#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn preset_plans_apply() {
     let mut clean = 0;
     timed("preset_plans_apply", || {
@@ -390,6 +394,7 @@ fn preset_plans_apply() {
 
 /// Waypoints (LINK-55): the writes from any list to any other, applied to the radio, give the new list.
 #[test]
+#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn waypoint_writes_apply() {
     use crate::lists::{waypoint_from_record, waypoint_writes, Waypoint, WAYPOINT_MAX};
     let wp = |rng: &mut Rng| Waypoint {

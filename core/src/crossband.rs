@@ -172,6 +172,7 @@ mod tests {
 
     /// Through the settings record: Radio Settings' own set, diff and write plan (ferrite's link session keeps it).
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn written_through_the_record() {
         use crate::settings::{self, record_of};
         let ex = crate::settings::read_extras(&mut RadioSide::new());

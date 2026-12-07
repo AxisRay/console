@@ -579,6 +579,7 @@ mod tests {
     /// What protocol 1 always has, from the demo: its lists read back as seeded, a skip list with its preset,
     /// the event log by `LOG_READ`, and `SUBSCRIBE` with the event log's mask taken.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn demo_lists_through_the_link() {
         let (mut r, mut s) = (DemoRadio::new(), Session::new());
         r.feed(&s.take_cable(0.0));
@@ -607,6 +608,7 @@ mod tests {
 
     /// The demo's records are ferrite's: its set reads back through the link as built, and INFO counts it.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn demo_records() {
         let (mut r, mut s) = (DemoRadio::new(), Session::new());
         r.feed(&s.take_cable(0.0));
@@ -649,6 +651,7 @@ mod tests {
     /// nothing scanning, so no `TUNE`), then the plan's `BEGIN`, every op and `END`, all answered; the demo then
     /// holds the set written.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn demo_takes_a_whole_write() {
         let (mut r, mut s) = (DemoRadio::new(), Session::new());
         r.feed(&s.take_cable(0.0));

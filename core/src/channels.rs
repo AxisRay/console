@@ -780,6 +780,7 @@ mod tests {
 
     /// LINK-5: a record Console writes goes in through ferrite's own `apply`, checks and all, and is stored as built.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn channel_write_through_ferrites_link() {
         let mut r = RadioSide::new();
         let c = sample();
@@ -796,6 +797,7 @@ mod tests {
     /// LINK-53: a position Console builds goes in through ferrite's own link session, reads back the same, and an
     /// empty record clears it; one out of range is refused with ferrite's reason.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn position_through_ferrites_link() {
         let mut r = RadioSide::new();
         let c = sample();
@@ -862,6 +864,7 @@ mod tests {
 
     /// The zone record round-trips through ferrite's link: written (the next index creates), read back the same.
     #[test]
+    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn zone_record_matches_ferrites_link() {
         let mut r = RadioSide::new();
         let mut z = ZoneView::new(1, "Repeaters");
