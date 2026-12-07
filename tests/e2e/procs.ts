@@ -106,12 +106,14 @@ export async function startBridge(serial?: string, simArgs: string[] = []): Prom
 }
 
 /** The RM-08's simulator (ferrite-sim built with --features radio-rm08): FERRITE_E2E_RM08_SIM, else ../ferrite's
- *  target-rm08 build when there is one, else the RT-950's (the USB tests check the transport, not the radio's UI). */
+ *  RM-08 build when there is one (`just sim rm08` builds it in target/rm08; target-rm08 as before), else the
+ *  RT-950's (the USB tests check the transport, not the radio's UI; its battery's volts are under the RM-08's
+ *  supply guard, so the update test needs the RM-08's). */
 export function rm08SimExe(): string {
   const own = process.env.FERRITE_E2E_RM08_SIM;
   if (own) return own;
-  const rm08 = `${ferrite}/target-rm08/debug/ferrite-sim`;
-  return existsSync(rm08) ? rm08 : simExe;
+  const rm08 = [`${ferrite}/target/rm08/debug/ferrite-sim`, `${ferrite}/target-rm08/debug/ferrite-sim`].find((p) => existsSync(p));
+  return rm08 ?? simExe;
 }
 
 /** A simulator behind a fake RM-08 on USB (tools/bridge.py --fake-rm08, tools/fakerm08.py) starting as `mode`. */
