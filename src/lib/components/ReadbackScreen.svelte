@@ -263,7 +263,9 @@
                   {#if b}<div class="aprsrow"><span class="l">{n(b.stereo) ? "STEREO" : ""}</span><span class="r">SNR {n(b.snr)} dB</span></div>{/if}
                   <div class="aprs sub">{b ? s(b.rds) || "No RDS" : ""}</div>
                 {:else}
-                  <div class="freq" class:withname={!!s(c.name)}>{big}<small>{small}</small></div>
+                  <!-- HOME-19: the channel's distance and direction ("SE 3.1km") right of the frequency, where the radio
+                       sends it (it sends `place` only where its own layout fits it) -->
+                  <div class="freq" class:withname={!!s(c.name)}>{big}<small>{small}</small>{#if s(c.place)}<span class="place" data-k="place">{s(c.place)}</span>{/if}</div>
                   <div class="chips">
                     {#each s(c.lasthit) ? [c.mode, "last " + s(c.lasthit), c.power] : [c.mode, c.tone, c.shift, c.power] as chip, i (i)}
                       {#if s(chip)}<span class="chip">{s(chip)}</span>{/if}
@@ -296,7 +298,7 @@
                 {/if}
               </div>
               {#if c.kind === "slot"}
-                <div class="chips2">{(s(c.lasthit) ? [s(c.mode), "last " + s(c.lasthit)] : [c.mode, c.tone, c.shift].map(s)).filter(Boolean).join(" ")}</div>
+                <div class="chips2">{(s(c.lasthit) ? [s(c.mode), "last " + s(c.lasthit)] : [c.mode, c.tone, c.shift].map(s)).filter(Boolean).join(" ")}{#if s(c.place)}<span class="place" data-k="place">{s(c.place)}</span>{/if}</div>
               {:else if c.kind === "aprs"}
                 <div class="aprsrow sm"><span class="l">{aprsLine(c)}</span><span class="r" class:warn={c.state === "Muted"}>{aprsPower(c)}</span></div>
               {/if}
@@ -461,6 +463,14 @@
     white-space: pre;
     overflow: visible;
     letter-spacing: 0;
+  }
+  /* HOME-19: the place, at the right of its row as the radio draws it */
+  .place {
+    float: right;
+    margin-left: 6px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--sub);
   }
   .cards {
     display: flex;

@@ -9,7 +9,15 @@ export { expect };
 
 /** The worker's bridge: the run's (the radio's, or FERRITE_E2E_BRIDGE), else its own simulator's. */
 let workerBridges: Bridges | null = null;
+/** The update feed (ferritefw.dev/releases/latest.json, UPD-25) as if offline: the tests never depend on what the
+ *  live site announces (a newer Console there refused every update, Dec 8, 2026). A test that needs a feed routes it
+ *  on its page, which wins over this. */
+export const FEED_URL = "https://ferritefw.dev/releases/**";
 export const test = base.extend<{}, { bridge: string }>({
+  context: async ({ context }, use) => {
+    await context.route(FEED_URL, (route) => route.abort());
+    await use(context);
+  },
   bridge: [
     async ({}, use) => {
       const given = process.env.FERRITE_E2E_BRIDGE;

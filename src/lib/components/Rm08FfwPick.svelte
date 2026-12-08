@@ -1,7 +1,7 @@
 <script lang="ts">
   // The update file for an RM-08 (ferrite-update-2, UPD-32 – UPD-35): what it holds for this radio (its image, its
-  // parts, which are shared with the RT-950 Pro), every radio it is for, and the language pack to write (choose one;
-  // English is built in).
+  // parts, which are shared with the RT-950 Pro) and every radio it is for. Language packs aren't offered yet (the
+  // core plans one, rm08install.chooseLanguage): installs write none, English is built in.
   import { rm08install as R } from "../rm08install.svelte";
   import { devOpts } from "../devopts.svelte";
 
@@ -29,16 +29,7 @@
       {s.parts.map((p) => p.file.replace(/^spi\//, "")).join(", ") || "no SPI parts"}.
     </p>
     {#if s.shared.length}<p class="sub" data-k="rm08-ffw-shared">Shared with the RT-950 Pro (stored once): {s.shared.map((f) => f.replace(/^spi\//, "")).join(", ")}.</p>{/if}
-    {#if s.languages.length}
-      <label class="lang" data-k="rm08-language">
-        Language:
-        <select aria-label="Language pack" value={R.language} disabled={!!R.running} onchange={(e) => R.chooseLanguage((e.currentTarget as HTMLSelectElement).value)}>
-          <option value="">English (built in)</option>
-          {#each s.languages as l (l.option)}<option value={l.option}>{l.name}</option>{/each}
-        </select>
-        {#if R.languageWhy}<span class="sub">{R.languageWhy}</span>{/if}
-      </label>
-    {/if}
+    {#if s.languages.length}<p class="sub" data-k="rm08-language">Language: English (built in). The file's language packs ({s.languages.map((l) => l.name).join(", ")}) aren't offered yet.</p>{/if}
   {/if}
   {#if R.ffwError}<p class="err" role="alert" data-k="rm08-ffw-error">{R.ffwError}</p>{/if}
 </div>
@@ -58,12 +49,6 @@
   .sub {
     color: var(--sub);
     margin: 6px 0 0;
-  }
-  .lang {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    margin-top: 8px;
   }
   .err {
     color: var(--red);

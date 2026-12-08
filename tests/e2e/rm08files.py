@@ -8,7 +8,8 @@
 - stock.binX: the tests' stand-in for Radtel's app (fakerm08.STOCK_MARK, 256 KB), and icons.bin (what lies past it);
 - chip.bin (4 MB: calibration, stock data, the bootloader's fonts' place) and chip-ferrite.bin (the same with an
   earlier Ferrite install's layout header: the clean install's erase);
-- state.json / state-ferrite.json for the bridge's --fake-rm08-state.
+- state.json / state-ferrite.json for the bridge's --fake-rm08-state;
+- rm08py.fbin: that radio's backup as Ferrite's tools/rm08.py writes it (dump-spi and dump-mcu into one .fbin).
 
     FERRITE_DIR=../wt-ffw python3 tests/e2e/rm08files.py OUT_DIR
 """
@@ -85,4 +86,9 @@ for name, c, rchip in (("state.json", "chip.bin", "scrambled"), ("state-ferrite.
     with open(os.path.join(out, name), "w") as f:
         json.dump({"flash": os.path.join(out, c), "stock": os.path.join(out, "stock.binX"), "icons": os.path.join(out, "icons.bin"),
                    "power_off_ms": 1500, "restorer_chip": rchip, "uid": "3F2A91C07D44012389ABCDEF"}, f)
+# The same radio's backup as Ferrite's tools/rm08.py writes it (dump-spi / dump-mcu into one .fbin): Console reads it
+import rm08  # noqa: E402
+fake = fakerm08.FakeRM08(None, None, state_path=os.path.join(out, "state.json"))
+rm08.write_fbin(os.path.join(out, "rm08py.fbin"), spi=bytes(chip), mcu=bytes(fake.mcu),
+                uid=rm08.uid_from_sys(b"uid 3F2A91C07D44012389ABCDEF"), chip="Zbit 5E4016, 4096 KB")
 print(out)

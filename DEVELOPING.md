@@ -111,7 +111,8 @@ runs over it unchanged (transport kind `"usb"`).
   Ferrite's `.binX`; on Ferrite or in the bootloader, the update with any RM-08 `.binX` (Ferrite's, or Radtel's own to
   go back to stock: Console ships none). The supply guard reads Ferrite's volts; stock and the bootloader can't say,
   so the owner confirms. After the update Console connects again by itself. With Ferrite running it also takes the
-  update file (`.ffw`, format 2: the RM-08's entry, its SPI parts, the language pack the radio holds kept).
+  update file (`.ffw`, format 2: the RM-08's entry and its SPI parts; language packs aren't offered yet, so none is
+  written: the core plans one, `rm08install.chooseLanguage`).
 - Install and Back to stock on an RM-08 (`Rm08Install.svelte`, `Rm08Restore.svelte`, `rm08install.svelte.ts`,
   `core/src/rm08install.rs`; BACKUP-16, UPD-34): the RT-950 Pro's flow over USB. The whole-chip backup through the
   reader `.binX` (`mdump` of the MCU's 960 KB, each 64 KB twice; `fdumpz` of the SPI flash and `flashcrc`), saved as one

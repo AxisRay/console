@@ -12,15 +12,6 @@
   import Rm08Progress from "./Rm08Progress.svelte";
 
   void R.load();
-  // UPD-35: the language pack the radio holds, kept, once a file is chosen and Ferrite answers
-  let askedFor: unknown = null;
-  $effect(() => {
-    const s = R.ffwSummary;
-    if (fw === "ferrite" && s && askedFor !== R.ffwPicked && radio.connectedLink) {
-      askedFor = R.ffwPicked;
-      void R.languageFromRadio();
-    }
-  });
 
   const fw = $derived(rm08Firmware());
   const model = $derived(radio.shownModel);
@@ -105,7 +96,7 @@
       <h2>Update with the update file</h2>
       <p class="sub">
         Ferrite's update file (.ffw, one for both radios): the RM-08's image through the bootloader, then its SPI parts (texts,
-        logo, terminal pages, dictionary, airline table) and the language pack you choose. The radio switches itself off twice:
+        logo, terminal pages, dictionary, airline table). The radio switches itself off twice:
         Console says when to press the power key.
       </p>
       <Rm08FfwPick />
