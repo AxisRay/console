@@ -83,7 +83,7 @@ test("usb: an RM-08 over USB: connects, is an RM-08, shows its landscape screen 
   await toolbar.getByRole("button", { name: "Read from radio" }).click();
   await expect(toolbar.getByRole("button", { name: "Read from radio" })).toBeEnabled({ timeout: 30_000 });
   await expect.poll(() => page.evaluate(() => (window as any).ferrite.channels.table.channels.length)).toBeGreaterThan(0);
-  await expect(page.locator('[data-k="writes-refused"]')).toContainText("Writing to the RM-08 isn't supported yet");
+  await expect(page.locator('[data-k="writes-refused"]')).toHaveCount(0); // GOAL-14 lifted for storing
   await shot(page, info, "usb-rm08-channels");
 });
 
@@ -169,11 +169,12 @@ test("usb: the update refuses a file that isn't an RM-08 image", async ({ page }
   await expect(card.getByRole("button", { name: /^Update/ })).toBeDisabled();
 });
 
-test("usb: Install and Back to stock on an RM-08 point to its own way", async ({ page }) => {
+test("usb: Install and Back to stock on an RM-08 are its own (BACKUP-16; rm08-install.spec.ts runs them)", async ({ page }) => {
   b = await startRm08Bridge("stock");
   await open(page, b.url, "install");
   await bridge(page);
-  await expect(page.locator('[data-k="not-on-this-radio"]')).toContainText("back up its stock settings, then install Ferrite's .binX", { timeout: 15_000 });
+  await expect(page.getByRole("region", { name: "RM-08 install" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-k="not-on-this-radio"]')).toHaveCount(0);
   await page.evaluate(() => (location.hash = "#/restore"));
-  await expect(page.locator('[data-k="not-on-this-radio"]')).toContainText("Radtel's own .binX", { timeout: 15_000 });
+  await expect(page.getByRole("region", { name: "RM-08 back to stock" })).toBeVisible({ timeout: 15_000 });
 });

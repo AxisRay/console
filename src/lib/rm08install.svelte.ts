@@ -1,0 +1,998 @@
+// The RM-08 from stock to Ferrite and back over its USB (BACKUP-16, UPD-31, UPD-34; ferrite's tools/rm08.py
+// install / restore / erase-ferrite and tools/restorer.py), as the RT-950 Pro's Install page does it over the cable
+// (install.svelte.ts), with the RM-08's own ways:
+//   - The whole-chip backup: the reader image (.binX, read only by construction) through Radtel's USB bootloader,
+//     then over its console pipe the MCU's whole flash (`mdump` in 64 KB chunks, each read twice and compared: stock's
+//     menu icons, which no .binX carries) and the whole SPI flash (`fdumpz`, every frame CRC-checked, the whole
+//     against the radio's own `flashcrc`). Saved as one .fbin (spi.bin and mcu.bin) before anything is written.
+//   - Install: the update file's RM-08 entry (ferrite-update-2, UPD-34: refused when it has none, or the chip is too
+//     small; the language pack chosen, UPD-35): its .binX through the bootloader ('U' from the reader), then once
+//     Ferrite answers its SPI parts over the link, then the layout stamp. A chip holding an earlier install's data
+//     is erased first with the restorer (BACKUP-2.2, BACKUP-16.5).
+//   - Update (the Firmware page, Ferrite running): the same with the language pack the radio holds kept.
+//   - Back to stock: the restorer .binX, STOCK_RESTORE writing the backup's SPI data back into Ferrite's ranges
+//     (never calibration, the bootloader's fonts or the update area), FINISH into the bootloader, then stock's app
+//     with its icons (Radtel's .binX and the backup's MCU dump, `rm08.py stock-image`; never below 0x08004000).
+//     Ferrite itself refuses STOCK_RESTORE on the RM-08 (LINK-76.6): the restorer always does it.
+// Every bootloader FINISH (and the stamp's restart) switches the RM-08 off: a reset drops its power hold. Console
+// asks the owner to press the power key and finds the radio again on USB.
+import { debugLog } from "./debuglog";
+import { saveAs } from "./download";
+import { createZip, readZip } from "./zip";
+import { CONSOLE_VERSION } from "./codeplug.svelte";
+import {
+  backupCheck,
+  FfwFile,
+  Fdump,
+  loadCore,
+  readerLine,
+  RestorePlan,
+  restoreStart,
+  RM08,
+  rm08ImageKind,
+  rm08MdumpCommand,
+  rm08ParseMcuChunk,
+  rm08StockBinx,
+  rm08StockNotes,
+  rm08SysFlash,
+  sha256Hex,
+  statusText,
+  type BackupCheck,
+  type FdStep,
+  type FfwSummary,
+  type RestoreSummary,
+} from "./core";
+import { writeParts } from "./parts";
+import { devOpts } from "./devopts.svelte";
+import { Link, TimeoutError } from "./link";
+import { radio } from "./radio.svelte";
+import { rm08Firmware } from "./rm08panel.svelte";
+import { updateRm08 } from "./rm08usb";
+import { appFetch } from "./appfetch";
+import { HidTransport, UsbOpenError, type ReportPort } from "./transport/hidpipe";
+import { sleep, type Transport } from "./transport/types";
+import { FDUMP_RESULT_RE, PROMPT_RE } from "./readerLines";
+import type { Release } from "./install.svelte";
+
+export type Picked = { name: string; bytes: Uint8Array };
+type Manifest = { ferrite?: Release; rm08_reader?: Release; rm08_restorer?: Release };
+
+/** How long Console waits for the owner to switch the radio on after a FINISH or the stamp. */
+export const POWER_MS = 180_000;
+/** How long the radio takes to come back as its bootloader after the restorer's FINISH (no reset). */
+const BOOT_BACK_MS = 20_000;
+const MCU_BASE = 0x0800_0000;
+const MCU_CHUNK = 0x1_0000;
+/** The language region (layout 3's LANGUAGES): its first 32 bytes say which pack the radio holds. */
+const LANGUAGES_AT = 0x21_0000;
+const STOCK_RESTORE = 0x60;
+const OP_START = 0;
+const OP_FINISH = 4;
+const NAK = 0x15;
+const CAN = 0x18;
+
+const enc = (s: string) => new TextEncoder().encode(s);
+const latin1 = (b: Uint8Array) => {
+  let s = "";
+  for (const x of b) s += String.fromCharCode(x);
+  return s;
+};
+const stamp = () => {
+  const d = new Date();
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+};
+
+async function inflateRaw(b: Uint8Array): Promise<Uint8Array> {
+  try {
+    const s = new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  } catch {
+    return new Uint8Array(0);
+  }
+}
+
+/** The reader's console over the USB pipe: text, or a sink while a dump has the bytes. */
+class Console {
+  text = "";
+  sink: ((b: Uint8Array) => void) | null = null;
+  private wake: (() => void) | null = null;
+  readonly t: Transport;
+
+  constructor(t: Transport) {
+    this.t = t;
+    t.onData = (b) => {
+      if (this.sink) this.sink(b);
+      else this.text = (this.text + latin1(b)).slice(-16384);
+      this.wake?.();
+    };
+  }
+
+  idle(ms: number) {
+    return new Promise<void>((ok) => {
+      this.wake = ok;
+      setTimeout(ok, ms);
+    }).then(() => {
+      this.wake = null;
+    });
+  }
+
+  async waitFor(re: RegExp, ms: number): Promise<RegExpMatchArray | null> {
+    const end = performance.now() + ms;
+    for (;;) {
+      const m = this.text.match(re);
+      if (m) return m;
+      if (performance.now() > end) return null;
+      await this.idle(Math.min(200, end - performance.now()));
+    }
+  }
+
+  write(s: string | Uint8Array) {
+    return this.t.write(typeof s === "string" ? enc(s) : s);
+  }
+
+  /** A line and its answer up to the next prompt. */
+  async command(line: string, ms = 5000): Promise<string> {
+    this.text = "";
+    await this.write(`${line}\r`);
+    const m = await this.waitFor(/\r?\n> $/, ms);
+    if (!m) throw new Error(`The reader didn't answer \`${line}\`.`);
+    return this.text;
+  }
+}
+
+/** The .fbin manifest of an RM-08 backup: the whole SPI flash (spi.bin) and the MCU's whole flash (mcu.bin). */
+type Rm08Fbin = {
+  format: "ferrite-backup";
+  version: 1;
+  radio: "rm08";
+  radio_id: string;
+  saved: string;
+  console: string;
+  chip: string;
+  spi: { file: "spi.bin"; bytes: number; sha256: string; crc32: string };
+  mcu: { file: "mcu.bin"; bytes: number; sha256: string };
+  marker: null;
+  icons: null;
+};
+
+export type Backup = { spi: Uint8Array; mcu: Uint8Array; uid: string; chip: string; name: string };
+
+/** An RM-08 backup (.fbin) opened: both dumps, each against its manifest. */
+export async function openRm08Backup(b: Uint8Array, name: string): Promise<Backup> {
+  const z = await readZip(b).catch(() => {
+    throw new Error("not a Ferrite backup (.fbin): the zip doesn't read");
+  });
+  const mf = z.get("manifest.json");
+  const spi = z.get("spi.bin");
+  const mcu = z.get("mcu.bin");
+  if (!mf || !spi) throw new Error("not a Ferrite backup (.fbin): no manifest.json or spi.bin");
+  const m = JSON.parse(new TextDecoder().decode(mf)) as Rm08Fbin;
+  if (m.format !== "ferrite-backup") throw new Error("not a Ferrite backup (.fbin)");
+  if (!mcu || m.radio !== "rm08") throw new Error("not an RM-08 whole-chip backup: it has no MCU dump (mcu.bin), which the way back needs for stock's icons");
+  if (sha256Hex(spi) !== m.spi.sha256 || sha256Hex(mcu) !== m.mcu.sha256) throw new Error("its spi.bin or mcu.bin doesn't match its manifest (a damaged file)");
+  return { spi, mcu, uid: m.radio_id, chip: m.chip, name };
+}
+
+async function rm08Fbin(b: Backup, crc32: string): Promise<Uint8Array> {
+  const m: Rm08Fbin = {
+    format: "ferrite-backup",
+    version: 1,
+    radio: "rm08",
+    radio_id: b.uid,
+    saved: new Date().toISOString(),
+    console: CONSOLE_VERSION,
+    chip: b.chip,
+    spi: { file: "spi.bin", bytes: b.spi.length, sha256: sha256Hex(b.spi), crc32 },
+    mcu: { file: "mcu.bin", bytes: b.mcu.length, sha256: sha256Hex(b.mcu) },
+    marker: null,
+    icons: null,
+  };
+  const entries = [
+    { name: "manifest.json", data: enc(JSON.stringify(m, null, 1) + "\n") },
+    { name: "spi.bin", data: b.spi },
+    { name: "mcu.bin", data: b.mcu },
+  ];
+  return new Uint8Array(await (await createZip(entries)).arrayBuffer());
+}
+
+export type Job = "" | "backup" | "install" | "update" | "restore";
+
+class Rm08Install {
+  private loaded = false;
+  // ---- the files ----
+  reader = $state<Picked | null>(null);
+  restorer = $state<Picked | null>(null);
+  fileNotes = $state<string[]>([]);
+  /** The update file (the bundled release, or one picked) and the RM-08's plan from it. */
+  ffwPicked = $state<Picked | null>(null);
+  ffwSource = $state<"bundled" | "file" | "">("");
+  ffwSummary = $state<FfwSummary | null>(null);
+  ffwError = $state("");
+  private ffw: FfwFile | null = null;
+  /** UPD-35: the language pack to write ("": English alone, built in), and why it is the default. */
+  language = $state("");
+  languageWhy = $state("");
+  /** Radtel's stock .binX (the owner's: Console ships none) and the stock image with icons made from it. */
+  stock = $state<Picked | null>(null);
+  stockBinx = $state<Uint8Array | null>(null);
+  stockNotes = $state<string[]>([]);
+  stockError = $state("");
+  // ---- the backup ----
+  backup = $state<Backup | null>(null);
+  check = $state<BackupCheck | null>(null);
+  /** Taken now (and to be saved), or opened from a file (Back to stock). */
+  backupFrom = $state<"" | "taken" | "file">("");
+  backupFile: Uint8Array | null = null;
+  saved = $state(false);
+  savedAs = $state("");
+  downloaded = $state(false);
+  // ---- a job ----
+  running = $state<Job>("");
+  step = $state<Record<Exclude<Job, "">, "idle" | "done" | "failed">>({ backup: "idle", install: "idle", update: "idle", restore: "idle" });
+  message = $state("");
+  done = $state(0);
+  total = $state(0);
+  /** What the owner must do now (switch the radio on): shown until the radio answers. */
+  prompt = $state("");
+  error = $state("");
+  errorAt = $state<Job>("");
+  lines = $state<string[]>([]);
+  /** The owner ticks: Ferrite's old data on the chip (an earlier install) erased first. */
+  eraseOk = $state(false);
+  /** Back to stock: Console doesn't know which radio the backup is from: the owner types this radio's ID. */
+  confirmUid = $state("");
+  typedUid = $state("");
+  /** The reader or the restorer, running on the radio after a step (the next one takes the radio from it). */
+  private t: HidTransport | null = null;
+  private tIs: "" | "reader" | "restorer" = "";
+  /** Opens the radio's USB device again (no chooser). */
+  private again: (() => Promise<ReportPort>) | null = null;
+
+  /** A job or its results are here: the RM-08's pages stay shown while the radio is off or between images (no
+   *  radio is connected then). */
+  get holds(): boolean {
+    return this.running !== "" || this.backupFrom !== "" || Object.values(this.step).some((s) => s !== "idle");
+  }
+
+  get pct() {
+    return this.total ? Math.floor((this.done * 100) / this.total) : 0;
+  }
+
+  /** The bundled release and the RM-08's reader and restorer (public/firmware/manifest.json). */
+  async load() {
+    if (this.loaded) return;
+    this.loaded = true;
+    await loadCore();
+    let m: Manifest;
+    try {
+      const r = await appFetch("firmware/manifest.json", { cache: "no-cache" });
+      if (!r.ok) throw new Error(String(r.status));
+      m = await r.json();
+    } catch {
+      return;
+    }
+    const get = async (r: Release | undefined) => {
+      if (!r) return null;
+      try {
+        const res = await appFetch(`firmware/${r.file}`, { cache: "no-cache" });
+        const b = new Uint8Array(await res.arrayBuffer());
+        return sha256Hex(b) === r.sha256 ? { name: r.file, bytes: b } : null; // UPD-15
+      } catch {
+        return null;
+      }
+    };
+    const [f, rd, rs] = await Promise.all([m.ferrite?.file.endsWith(".ffw") ? get(m.ferrite) : null, get(m.rm08_reader), get(m.rm08_restorer)]);
+    if (f && !this.ffwPicked) this.setFfw(f, "bundled");
+    if (rd && !this.reader) this.reader = rd;
+    if (rs && !this.restorer) this.restorer = rs;
+  }
+
+  /** A file the owner picked: the update file, the reader or restorer (.binX, told apart by what they hold), Radtel's
+   *  stock .binX (or the zip it came in), or a backup (.fbin). */
+  async pick(kind: "ffw" | "image" | "stock" | "backup", files: File[]) {
+    await loadCore();
+    for (const f of files) {
+      const p = { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) };
+      if (kind === "ffw") this.setFfw(p, "file");
+      else if (kind === "stock") await this.setStock(p);
+      else if (kind === "backup") await this.setBackupFile(p);
+      else {
+        const k = rm08ImageKind(p.bytes);
+        if (k === "reader") this.reader = p;
+        else if (k === "restorer") this.restorer = p;
+        this.fileNotes = [k === "reader" || k === "restorer" ? `${p.name}: the RM-08's ${k}.` : `${p.name}: not the RM-08's reader or restorer.`];
+      }
+    }
+  }
+
+  /** UPD-34: the update file checked whole, and the RM-08's entry from it (the chip's size once the backup knows it). */
+  setFfw(p: Picked, source: "bundled" | "file") {
+    this.ffwPicked = p;
+    this.ffwSource = source;
+    this.replan();
+  }
+
+  private replan() {
+    const p = this.ffwPicked;
+    this.ffw?.free();
+    this.ffw = null;
+    this.ffwSummary = null;
+    this.ffwError = "";
+    if (!p) return;
+    try {
+      this.ffw = new FfwFile(p.bytes, devOpts.allowUnsigned, RM08, this.language || undefined, this.backup ? this.backup.spi.length : undefined);
+      this.ffwSummary = JSON.parse(this.ffw.summary()) as FfwSummary;
+    } catch (e) {
+      this.ffwError = `Console won't install ${p.name}: ${(e as Error).message}`;
+      // the chosen language isn't in this file: English, and say so
+      if (this.language && /no language pack/.test(this.ffwError)) {
+        this.language = "";
+        this.languageWhy = "English (built in)";
+        this.replan();
+      }
+    }
+  }
+
+  /** UPD-35: the language pack to write ("" English alone). */
+  chooseLanguage(code: string) {
+    this.language = code;
+    this.languageWhy = code ? "" : "English (built in)";
+    this.replan();
+  }
+
+  /** UPD-35: the default: the pack the radio holds when it is one of this file's (Ferrite running), else English. */
+  async languageFromRadio() {
+    const link = radio.connectedLink;
+    if (!link || !this.ffw) return;
+    try {
+      const h = await link.dataRead(LANGUAGES_AT, 32);
+      const code = this.ffw.language_of(h);
+      if (code) {
+        this.language = code;
+        this.languageWhy = "the language pack the radio has now";
+        this.replan();
+      } else this.languageWhy = "English (built in): the radio has no other language pack from this file";
+    } catch {
+      /* an older Ferrite, or no answer: English */
+    }
+  }
+
+  async setStock(p: Picked) {
+    this.stock = p;
+    this.stockError = "";
+    this.stockBinx = null;
+    this.stockNotes = [];
+    let bytes = p.bytes;
+    if (bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b) {
+      const z = await readZip(bytes).catch(() => null);
+      const name = z ? [...z.keys()].find((n) => /\.binx$/i.test(n)) : undefined;
+      if (!z || !name) {
+        this.stockError = `${p.name}: no .binX in it.`;
+        return;
+      }
+      bytes = z.get(name)!;
+    }
+    this.stock = { name: p.name, bytes };
+    this.makeStock();
+  }
+
+  /** BACKUP-16.2: stock's app with its icons from the backup's MCU dump (`rm08.py stock-image`). */
+  private makeStock() {
+    this.stockBinx = null;
+    this.stockNotes = [];
+    if (!this.stock || !this.backup) return;
+    try {
+      this.stockBinx = rm08StockBinx(this.stock.bytes, this.backup.mcu);
+      this.stockNotes = rm08StockNotes(this.stock.bytes, this.backup.mcu);
+      this.stockError = "";
+    } catch (e) {
+      this.stockError = `${this.stock.name}: ${(e as Error).message}`;
+    }
+  }
+
+  async setBackupFile(p: Picked) {
+    try {
+      this.backup = await openRm08Backup(p.bytes, p.name);
+      this.check = backupCheck(this.backup.spi);
+      this.backupFrom = "file";
+      this.error = "";
+      this.makeStock();
+    } catch (e) {
+      this.backup = null;
+      this.check = null;
+      this.error = `${p.name}: ${(e as Error).message}`;
+      this.errorAt = "restore";
+    }
+  }
+
+  /** BACKUP-1.4: the chip holds Ferrite's storage (an earlier install): not a backup of stock, and Ferrite's old data
+   *  is erased before this install (BACKUP-2.2). */
+  get leftover(): boolean {
+    return !!this.check?.problems.some((p) => p.includes("radio running Ferrite"));
+  }
+
+  /** The backup's problems that stop an install (the chip's own Ferrite data doesn't: it is erased first). */
+  get backupProblems(): string[] {
+    return (this.check?.problems ?? []).filter((p) => !p.includes("radio running Ferrite"));
+  }
+
+  get installBlock(): string {
+    if (this.backupFrom !== "taken" || !this.backup) return "Take the whole-chip backup first.";
+    if (this.backupProblems.length) return this.backupProblems.join(" ");
+    if (!this.saved) return "Save the backup first.";
+    if (!this.ffwSummary || !this.ffw) return this.ffwError || "No update file: choose Ferrite's .ffw.";
+    if (this.leftover && !this.restorer) return "This radio's chip holds an earlier Ferrite install's data, which must be erased first, and there is no RM-08 restorer image.";
+    if (this.leftover && !this.eraseOk) return "Tick the box to erase the earlier install's data first.";
+    return "";
+  }
+
+  get restoreBlock(): string {
+    if (!this.backup) return "Choose the radio's whole-chip backup (.fbin).";
+    if (this.leftover) return "This backup holds Ferrite's data, not stock's: it can't bring stock back. Use the backup taken before Ferrite was first installed.";
+    if (this.backupProblems.length) return this.backupProblems.join(" ");
+    if (!this.stock) return "Choose Radtel's stock firmware for the RM-08 (its .binX, or the zip it came in).";
+    if (!this.stockBinx) return this.stockError || "The stock image isn't made yet.";
+    if (!this.restorer) return "This copy of Console has no RM-08 restorer image: choose one (ferrite-rm08-restorer.binX).";
+    if (this.confirmUid && this.typedUid.replace(/\s/g, "").toUpperCase() !== this.confirmUid.replace(/\s/g, "").toUpperCase()) return "Type this radio's ID to go on.";
+    return "";
+  }
+
+  // ---- the radio ----
+
+  /** The radio's report port for a bootloader job: from the image Console left running (the reader, the
+   *  restorer), the connected Ferrite, or the RM-08 found without Ferrite's link (stock, its bootloader). */
+  private async take(): Promise<ReportPort> {
+    if (this.t) {
+      const p = this.t.reports();
+      this.t = null;
+      this.tIs = "";
+      this.again = p.reopen ? () => p.reopen!() : this.again;
+      return p;
+    }
+    const fw = rm08Firmware();
+    const p = fw === "ferrite" ? radio.takeUsbForUpdate() : fw && radio.usbFound ? await radio.usbFound.open() : null;
+    if (!p) throw new Error("Connect the RM-08 with USB first (the top bar's USB, or the welcome's).");
+    radio.error = ""; // "runs its stock firmware": known, and this job is what to do about it
+    if (fw !== "ferrite") radio.usbFound = null;
+    this.again = p.reopen ? () => p.reopen!() : null;
+    return p;
+  }
+
+  /** A .binX through the bootloader: 'U' first when the radio answers, else straight to the bootloader. The port is
+   *  closed after; the bootloader's FINISH switches the radio off. */
+  private async flash(port: ReportPort, file: Uint8Array, what: string) {
+    this.message = `Sending ${what} to the radio's bootloader…`;
+    this.done = 0;
+    this.total = 0;
+    await updateRm08(port, file, {
+      log: (s) => this.lines.push(s),
+      progress: (d, t) => {
+        this.done = d;
+        this.total = t;
+        this.message = `Sending ${what}: ${this.pct}%`;
+      },
+    });
+    this.lines.push(`${what}: every packet taken.`);
+  }
+
+  /** The device again (it went with the restart), up to `ms`. */
+  private async reopen(ms: number): Promise<ReportPort> {
+    if (!this.again) throw new Error("This connection can't find the radio again by itself: connect it again with USB.");
+    const end = performance.now() + ms;
+    let last: unknown = new Error("The radio didn't come back on USB.");
+    while (performance.now() < end) {
+      try {
+        return await this.again();
+      } catch (e) {
+        last = e;
+        await sleep(500);
+      }
+    }
+    throw last;
+  }
+
+  /** After a FINISH (or the stamp): the owner switches the radio on; Console waits until `what` answers the
+   *  handshake as Ferrite does (the reader, the restorer, Ferrite) and opens its pipe. */
+  private async powerOn(what: string): Promise<HidTransport> {
+    this.prompt = `The radio switched itself off (its restart drops the power). Press its power key: it starts ${what}.`;
+    this.message = `Waiting for ${what}…`;
+    const end = performance.now() + POWER_MS;
+    try {
+      while (performance.now() < end) {
+        let p: ReportPort;
+        try {
+          p = await this.reopen(Math.max(1000, end - performance.now()));
+        } catch (e) {
+          if (performance.now() >= end) throw e;
+          continue;
+        }
+        try {
+          const t = await HidTransport.open(p);
+          this.prompt = "";
+          return t;
+        } catch (e) {
+          if (!(e instanceof UsbOpenError)) throw e;
+          if (e.firmware === "stock") throw new Error(`The radio started its stock firmware, not ${what}.`);
+          await sleep(500); // off, or not up yet
+        }
+      }
+      throw new Error(`The radio didn't start ${what} in ${POWER_MS / 60_000} minutes. Switch it on, then start again.`);
+    } finally {
+      this.prompt = "";
+    }
+  }
+
+  private async run(job: Exclude<Job, "">, f: () => Promise<void>) {
+    if (this.running) return;
+    this.running = job;
+    this.step[job] = "idle";
+    this.error = "";
+    this.errorAt = "";
+    this.lines = [];
+    this.done = this.total = 0;
+    try {
+      await f();
+      this.step[job] = "done";
+    } catch (e) {
+      this.step[job] = "failed";
+      this.error = (e as Error)?.message ?? String(e);
+      this.errorAt = job;
+      debugLog(`rm08 ${job}: ${this.error}`);
+      // A session Console took for the job (Ferrite's) is let go: the radio is found again by the Firmware page's
+      // ways (it may wait in its bootloader); an image of ours still running stays for the next try.
+      if (!this.t) await this.release(false).catch(() => {});
+    } finally {
+      this.running = "";
+      this.message = "";
+      this.prompt = "";
+    }
+  }
+
+  // ---- 1. the whole-chip backup (BACKUP-16.1) ----
+
+  backUp() {
+    return this.run("backup", async () => {
+      if (!this.reader) throw new Error("No RM-08 reader image: choose one (ferrite-rm08-reader.binX).");
+      this.backup = null;
+      this.check = null;
+      this.backupFrom = "";
+      this.saved = this.downloaded = false;
+      this.savedAs = "";
+      if (this.tIs !== "reader") {
+        const port = await this.take();
+        await this.flash(port, this.reader.bytes, "the reader");
+        this.t = await this.powerOn("the reader");
+        this.tIs = "reader";
+      }
+      const c = new Console(this.t!);
+      await this.readerPrompt(c);
+      if (!(await c.command("help")).includes("fdump <addr> <len>")) throw new Error("The radio runs something else than the reader image (no fdump in its help).");
+      const sysText = await c.command("sys");
+      const sysLine = sysText.split(/\r?\n/).find((l) => / uid [0-9A-F]{24}/.test(l)) ?? "";
+      const uid = readerLine<{ uid: string }>("sys", sysLine)?.uid ?? "";
+      const mcuSize = rm08SysFlash(sysLine);
+      if (!uid || !mcuSize) throw new Error(`The reader's sys line didn't say the radio's ID and flash size: ${JSON.stringify(sysLine)}`);
+      const mcu = await this.readMcu(c, mcuSize);
+      const flashText = await c.command("flash");
+      const fl = readerLine<{ id: string; vendor: string; size: number }>("flash", flashText.split(/\r?\n/).find((l) => l.startsWith("flash id")) ?? "");
+      if (!fl || !fl.size) throw new Error("The reader didn't say the SPI flash's size.");
+      const spi = await this.readChip(c, fl.size);
+      this.message = "The radio's own CRC of the whole chip…";
+      c.text = "";
+      await c.write("flashcrc\r");
+      const m = await c.waitFor(/flash crc32 ([0-9A-F]{8}) over (\d+) KB/, 600_000);
+      const mine = (await crc32Of(spi)).toString(16).toUpperCase().padStart(8, "0");
+      if (!m || parseInt(m[2]) * 1024 !== spi.length) throw new Error("The radio's flashcrc didn't answer for the whole chip: take the backup again.");
+      if (m[1] !== mine) throw new Error(`The radio's CRC of its chip is ${m[1]}, the backup's ${mine}: take the backup again.`);
+      const chip = `${fl.vendor} ${fl.id}, ${fl.size / 1024} KB`;
+      const b: Backup = { spi, mcu, uid, chip, name: `rm08-backup-${uid.replace(/\s+/g, "")}-${stamp()}.fbin` };
+      this.backupFile = await rm08Fbin(b, mine);
+      this.backup = b;
+      this.check = backupCheck(spi);
+      this.backupFrom = "taken";
+      this.replan(); // the chip's size, for min_flash
+      this.makeStock();
+      this.lines.push(`Backed up: the MCU's ${mcu.length / 1024} KB (each 64 KB read twice) and the SPI flash's ${spi.length / 1024} KB (CRC ${mine}, the radio's own).`);
+    });
+  }
+
+  /** Enter until the reader's prompt answers. */
+  private async readerPrompt(c: Console) {
+    const end = performance.now() + 20_000;
+    while (performance.now() < end) {
+      c.text = "";
+      await c.write("\r");
+      await c.idle(300);
+      if (PROMPT_RE.test(c.text) || c.text.trimEnd().endsWith(">")) return;
+    }
+    throw new Error("The reader didn't answer. Switch the radio off and on, then start the backup again.");
+  }
+
+  /** BACKUP-16.1: the MCU's whole flash with `mdump`, 64 KB at a time, each read twice and kept only when both agree. */
+  private async readMcu(c: Console, size: number): Promise<Uint8Array> {
+    const out = new Uint8Array(size);
+    this.total = size;
+    for (let at = 0; at < size; at += MCU_CHUNK) {
+      const n = Math.min(MCU_CHUNK, size - at);
+      const addr = MCU_BASE + at;
+      let got: Uint8Array | null = null;
+      for (let tries = 0; tries < 3 && !got; tries++) {
+        const a = await this.mdump(c, addr, n);
+        const b = a && (await this.mdump(c, addr, n));
+        if (a && b && a.length === b.length && a.every((x, i) => x === b[i])) got = a;
+        else this.lines.push(`MCU 0x${addr.toString(16)}: the two reads differ or failed; reading again`);
+      }
+      if (!got) throw new Error(`The MCU's flash at 0x${addr.toString(16)} didn't read the same twice. Start the backup again.`);
+      out.set(got, at);
+      this.done = at + n;
+      this.message = `Reading the MCU's flash (stock's icons with it): ${this.pct}%`;
+    }
+    return out;
+  }
+
+  private async mdump(c: Console, addr: number, n: number): Promise<Uint8Array | null> {
+    let text = "";
+    let done = false;
+    c.sink = (b) => {
+      text += latin1(b);
+      done ||= /dump: end|mdump: [^\r\n]*\r?\n|\?  \(help\)/.test(text.slice(-200));
+    };
+    try {
+      await c.write(rm08MdumpCommand(addr, n));
+      const end = performance.now() + 120_000;
+      while (!done && performance.now() < end) await c.idle(100);
+      if (done) await c.idle(50); // the prompt after it
+    } finally {
+      c.sink = null;
+      c.text = "";
+    }
+    return done ? rm08ParseMcuChunk(text, addr, n) : null;
+  }
+
+  /** BACKUP-16.1: the whole SPI flash with `fdumpz` (coded 16 KB chunks, a CRC each, NAKed and sent again when
+   *  broken), USB having no rate to change. */
+  private async readChip(c: Console, len: number): Promise<Uint8Array> {
+    let last: Error | null = null;
+    for (let tries = 0; tries < 2; tries++) {
+      try {
+        return await this.fdump(c, len);
+      } catch (e) {
+        last = e as Error;
+        c.text = "";
+        await c.write("\r");
+        await c.waitFor(PROMPT_RE, 3000);
+      }
+    }
+    throw new Error(`Reading the SPI flash failed: ${last?.message ?? "?"}. Start the backup again.`);
+  }
+
+  private async fdump(c: Console, len: number): Promise<Uint8Array> {
+    const t = c.t;
+    const fd = Fdump.z(0, len);
+    const queue: FdStep[] = [];
+    let started = false;
+    this.done = 0;
+    this.total = len;
+    this.message = "Reading the SPI flash…";
+    try {
+      c.text = "";
+      await c.write(fd.command(230_400));
+      const ready = await c.waitFor(/fdump [0-9A-F]+ [0-9A-F]+ \d+ ready[^\r\n]*\r?\n|fdump: [^\r\n]*|\?  \(help\)/, 5000);
+      if (!ready) throw new Error("no answer to fdumpz");
+      if (!ready[0].includes("ready")) throw new Error(ready[0].trim());
+      started = true;
+      let heard = performance.now();
+      c.sink = (b) => {
+        heard = performance.now();
+        const st = JSON.parse(fd.feed(b)) as FdStep;
+        if (st.send.length || st.nak || st.inflate || st.done || st.error) queue.push(st);
+      };
+      const syncEnd = performance.now() + 3000;
+      while (!fd.synced()) {
+        if (performance.now() > syncEnd) throw new Error("no sync");
+        await c.write("FDS1");
+        await c.idle(100);
+      }
+      let last = performance.now();
+      for (;;) {
+        let st = queue.shift();
+        if (!st) {
+          if (performance.now() - Math.max(last, heard) < 3500) {
+            await c.idle(50);
+            continue;
+          }
+          st = JSON.parse(fd.timeout()) as FdStep;
+        }
+        last = performance.now();
+        if (st.inflate) st = JSON.parse(fd.inflated(await inflateRaw(fd.take_inflate()))) as FdStep;
+        if (st.error) throw new Error(st.error);
+        if (st.send.length) await t.write(new Uint8Array(st.send));
+        if (st.nak) {
+          await c.idle(100);
+          fd.resume();
+          queue.length = 0;
+          await t.write(new Uint8Array([NAK]));
+        }
+        this.done = st.got;
+        this.message = `Reading the SPI flash: ${this.pct}%`;
+        if (st.done) break;
+      }
+      const data = fd.take_data();
+      c.sink = null;
+      await c.waitFor(FDUMP_RESULT_RE, 3000);
+      return data;
+    } catch (e) {
+      if (started) await t.write(new Uint8Array([CAN, CAN, CAN, CAN])).catch(() => {});
+      throw e;
+    } finally {
+      c.sink = null;
+      fd.free();
+    }
+  }
+
+  /** BACKUP-2: the backup saved where the owner says (the browser's save dialog, the desktop app's, or a download
+   *  the owner confirms). Nothing is written to the radio before. */
+  async save() {
+    if (!this.backup || !this.backupFile) return;
+    const r = await saveAs(this.backup.name, new Blob([this.backupFile as BlobPart], { type: "application/zip" }));
+    if (r.status === "saved") {
+      this.saved = true;
+      this.savedAs = r.name;
+    } else if (r.status === "started") this.downloaded = true;
+  }
+
+  confirmSaved() {
+    if (!this.downloaded || !this.backup) return;
+    this.saved = true;
+    this.savedAs = `${this.backup.name} (your downloads)`;
+  }
+
+  // ---- 2. install (UPD-34) and update ----
+
+  install() {
+    return this.run("install", async () => {
+      const block = this.installBlock;
+      if (block) throw new Error(block);
+      const mcu = this.ffw!.mcu();
+      if (this.ffw!.mcu_type() !== ".binX") throw new Error("The update file's RM-08 image isn't a .binX.");
+      if (this.leftover) {
+        await this.eraseFerrite();
+        // the restorer's FINISH: the bootloader, no reset (the radio stays on): Ferrite straight in
+        this.message = "Waiting for the bootloader…";
+        await sleep(1000);
+        const p = await this.reopen(BOOT_BACK_MS);
+        await this.flash(p, mcu, "Ferrite");
+      } else {
+        await this.flash(await this.take(), mcu, "Ferrite");
+      }
+      await this.partsAndStamp();
+      this.lines.push("Ferrite is installed with its SPI parts.");
+    });
+  }
+
+  /** The Firmware page with Ferrite running: the update file's RM-08 entry, its .binX then its parts. */
+  update(supplyOk: boolean) {
+    return this.run("update", async () => {
+      if (!supplyOk) throw new Error("Confirm the supply first.");
+      if (!this.ffw) throw new Error(this.ffwError || "No update file.");
+      await this.flash(await this.take(), this.ffw.mcu(), "Ferrite");
+      await this.partsAndStamp();
+      this.lines.push("Updated, with its SPI parts.");
+    });
+  }
+
+  /** Once Ferrite runs (the owner switched it on): its SPI parts over the link (UPD-21), the stamp, then on again. */
+  private async partsAndStamp() {
+    const t = await this.powerOn("Ferrite");
+    const link = new Link(t);
+    try {
+      await link.open();
+      const h = await link.hello();
+      if (h.model !== RM08) throw new Error(`The radio on USB says it is radio ${h.model}, not an RM-08: its parts weren't written.`);
+      if (!this.ffw!.is_empty()) {
+        this.message = "Writing the SPI parts…";
+        await writeParts(
+          t,
+          link,
+          this.ffw!,
+          (m, d, n) => {
+            this.message = m;
+            this.done = d;
+            this.total = n;
+          },
+          () => {},
+          { atStamp: "return" },
+        );
+        this.lines.push(`SPI parts written and read back: ${this.ffwSummary?.parts.map((p) => p.file.replace(/^spi\//, "")).join(", ")}; the layout stamped.`);
+      }
+    } finally {
+      link.close();
+    }
+    const port = t.reports();
+    await port.close().catch(() => {});
+    this.again = port.reopen ? () => port.reopen!() : this.again;
+    if (this.ffw!.is_empty()) return this.handBack(port);
+    // the stamp's restart switched the radio off (UPD-31.3)
+    const t2 = await this.powerOn("Ferrite with its parts");
+    const l2 = new Link(t2);
+    try {
+      await l2.open();
+      const h = await l2.hello();
+      if (h.layouts && h.layouts.chip !== h.layouts.firmware) throw new Error(`Ferrite started with its data in layout ${h.layouts.chip}: open Finish the update.`);
+    } finally {
+      l2.close();
+    }
+    const p2 = t2.reports();
+    await p2.close().catch(() => {});
+    await this.handBack(p2);
+  }
+
+  /** The session Console took for the job (`radio.takeUsbForUpdate`), given up: the bar no longer says the update
+   *  holds the radio; the radio is then whatever answers (stock: the caller says so). */
+  private async release(ok: boolean) {
+    if (radio.phase !== "updating" || !this.again) return;
+    const open = this.again;
+    await radio.usbUpdateDone({ label: radio.label || "USB (RM-08)", onReport: () => {}, onClose: () => {}, send: async () => {}, close: async () => {}, reopen: open }, ok);
+  }
+
+  /** Console connects to the radio again as usual. */
+  private async handBack(port: ReportPort) {
+    await radio.usbUpdateDone(port, true);
+  }
+
+  /** BACKUP-2.2, BACKUP-16.5: the restorer erases an earlier install's own data (never calibration, the trims, the
+   *  SSB patch, the parts, the boot fonts or the update area), each range read back blank, then FINISH. */
+  private async eraseFerrite() {
+    const { link, start } = await this.restorerSession();
+    const plan = RestorePlan.erase(JSON.stringify(start));
+    try {
+      const sum: RestoreSummary = JSON.parse(plan.summary());
+      if (sum.problems.length) throw new Error(`${sum.problems.join(" ")} Nothing was erased.`);
+      await this.runPlan(link, plan, "Erasing the earlier install's data", "A range didn't read back erased. Start Install again.");
+      this.lines.push(`The earlier install's data erased and read back (${sum.bytes / 1024} KB).`);
+      await this.finish(link);
+    } finally {
+      plan.free();
+      link.close();
+    }
+  }
+
+  /** The restorer running (put in through the bootloader unless it already runs), its START answer. */
+  private async restorerSession(): Promise<{ link: Link; start: NonNullable<ReturnType<typeof restoreStart>> }> {
+    if (this.tIs !== "restorer") {
+      const port = await this.take();
+      await this.flash(port, this.restorer!.bytes, "the restorer");
+      this.t = await this.powerOn("the restorer");
+      this.tIs = "restorer";
+    }
+    const link = new Link(this.t!);
+    await link.open();
+    this.message = "Asking the restorer…";
+    let a: { status: number; rest: Uint8Array } | null = null;
+    const end = performance.now() + 15_000;
+    while (!a && performance.now() < end) {
+      try {
+        const r = await link.ask(STOCK_RESTORE, new Uint8Array([OP_START]), 1500);
+        if (r.status === 0) a = r;
+        else throw new Error(`The image on the radio refused STOCK_RESTORE (${statusText(r.status, r.rest)}): it isn't the restorer (Ferrite on the RM-08 refuses it).`);
+      } catch (e) {
+        if (!(e instanceof TimeoutError)) {
+          link.close();
+          throw e;
+        }
+      }
+    }
+    const start = a && restoreStart(a.rest);
+    if (!start) {
+      link.close();
+      throw new Error("The restorer didn't answer. Switch the radio off and on, then start again: nothing was written.");
+    }
+    this.lines.push(`Restorer: chip ${start.chip / 1024} KB, radio ID ${start.uid ?? "?"}.`);
+    return { link, start };
+  }
+
+  private async runPlan(link: Link, plan: InstanceType<typeof RestorePlan>, what: string, mismatch: string) {
+    this.total = plan.len();
+    for (let i = 0; i < plan.len(); i++) {
+      this.done = i;
+      this.message = `${what}: ${this.pct}%`;
+      let answer: { status: number; rest: Uint8Array } | null = null;
+      for (let tries = 0; tries < 3 && !answer; tries++) {
+        try {
+          answer = await link.ask(STOCK_RESTORE, plan.payload(i), 4000);
+          if (answer.status === 7) {
+            answer = null; // busy: again
+            await sleep(20);
+          }
+        } catch (e) {
+          if (!(e instanceof TimeoutError)) throw e;
+        }
+      }
+      if (!answer) throw new Error("The restorer stopped answering.");
+      if (answer.status !== 0) throw new Error(`The restorer refused a ${plan.kind(i)}: ${statusText(answer.status, answer.rest)}.`);
+      const want = plan.expect(i);
+      if (want >= 0 && new DataView(answer.rest.buffer, answer.rest.byteOffset).getUint32(0, true) !== want) throw new Error(mismatch);
+    }
+    this.done = plan.len();
+  }
+
+  /** FINISH: the restorer jumps into the bootloader with no reset (the radio stays on; its USB comes back as the
+   *  bootloader's). */
+  private async finish(link: Link) {
+    this.message = "The restorer hands over to the bootloader…";
+    const fin = await link.ask(STOCK_RESTORE, new Uint8Array([OP_FINISH]), 3000);
+    if (fin.status !== 0) throw new Error(`The restorer refused to finish: ${statusText(fin.status)}.`);
+    link.close();
+    const port = this.t!.reports();
+    this.t = null;
+    this.tIs = "";
+    await port.close().catch(() => {});
+    this.again = port.reopen ? () => port.reopen!() : this.again;
+  }
+
+  // ---- 3. back to stock (BACKUP-16.2) ----
+
+  restore() {
+    return this.run("restore", async () => {
+      const block = this.restoreBlock;
+      if (block) throw new Error(block);
+      const b = this.backup!;
+      const { link, start } = await this.restorerSession();
+      const plan = new RestorePlan(b.spi, JSON.stringify(start), b.uid || undefined, this.typedUid || undefined);
+      try {
+        const sum: RestoreSummary = JSON.parse(plan.summary());
+        if (sum.confirm_uid) this.confirmUid = sum.confirm_uid;
+        if (sum.problems.length) throw new Error(`${sum.problems.join(" ")} Nothing was written.`);
+        await this.runPlan(link, plan, "Writing the backup back", "A range read back differently: start Back to stock again.");
+        this.lines.push(`The backup's ${sum.bytes / 1024} KB written back into Ferrite's ranges and read back (never calibration, the bootloader's fonts or the update area).`);
+        await this.finish(link);
+      } catch (e) {
+        link.close(); // the restorer keeps running: Back to stock again goes on from it
+        throw e;
+      } finally {
+        plan.free();
+      }
+      this.message = "Waiting for the bootloader…";
+      await sleep(1000);
+      const p = await this.reopen(BOOT_BACK_MS);
+      await this.flash(p, this.stockBinx!, "stock's app with its icons");
+      await this.stockOn();
+      this.lines.push("Back on stock, with its menu icons.");
+    });
+  }
+
+  /** The owner switches the radio on: stock answers the handshake (Console lets it go from its CPS mode again). */
+  private async stockOn() {
+    this.prompt = "The radio switched itself off. Press its power key: it starts its stock firmware.";
+    this.message = "Waiting for the stock firmware…";
+    const end = performance.now() + POWER_MS;
+    while (performance.now() < end) {
+      const p = await this.reopen(Math.max(1000, end - performance.now()));
+      try {
+        const t = await HidTransport.open(p);
+        await t.close();
+        throw new Error("Ferrite answered, not the stock firmware: start Back to stock again.");
+      } catch (e) {
+        if (!(e instanceof UsbOpenError)) throw e;
+        if (e.firmware === "stock") {
+          this.prompt = "";
+          await this.release(false);
+          if (e.reopen) radio.usbFound = { firmware: "stock", label: e.label || "USB (RM-08)", open: e.reopen };
+          radio.error = "";
+          return;
+        }
+        await sleep(500);
+      }
+    }
+    throw new Error("Stock's firmware is in, but the radio didn't answer as stock. Switch it on and check its screen.");
+  }
+}
+
+/** CRC-32 (zlib's) of the backup, for the radio's flashcrc. */
+async function crc32Of(b: Uint8Array): Promise<number> {
+  const { crc32 } = await import("./zip");
+  return crc32(b) >>> 0;
+}
+
+export const rm08install = new Rm08Install();

@@ -8,6 +8,7 @@
   import { bridgeEnabled } from "../transport/bridge";
   import UpdateWizard from "../components/UpdateWizard.svelte";
   import Rm08Firmware from "../components/Rm08Firmware.svelte";
+  import { rm08install } from "../rm08install.svelte";
   import ReleaseNotes from "../components/ReleaseNotes.svelte";
   import { appUpdate, CONSOLE_DOWNLOADS } from "../updates.svelte";
   import { isTauri } from "../transport/native";
@@ -76,7 +77,7 @@
 </script>
 
 <!-- The RM-08 (connected, or found over USB on stock or in its bootloader): a .binX through its USB bootloader. -->
-{#if radio.shownModel?.update === "binx"}
+{#if radio.shownModel?.update === "binx" || (!radio.shownModel && rm08install.holds)}
 <Rm08Firmware />
 {:else}
 {#if wizard}<UpdateWizard onclose={() => (wizard = false)} />{/if}

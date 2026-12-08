@@ -25,7 +25,8 @@ report ID 0xF0 first, both ways (not the decoded bytes): Console runs its own fr
 through the bootloader, the stock backup: src/lib/rm08usb.ts) reach the device's reports. `--fake-rm08 HOST:PORT` is
 tools/fakerm08.py: Ferrite's handshake and console pipe, its bytes to the simulator's TCP cable (ferrite-sim
 --term-tcp PORT, built with --features radio-rm08 for the RM-08's UI); 'U' turns it into a fake bootloader, whose
-finish turns it back. `--fake-rm08-mode stock` starts it as the stock app (for the backup). Each restart closes the
+finish starts what it took (Ferrite, the reader, the restorer, a stock image: `--fake-rm08-state` says its chip, MCU
+and timing). `--fake-rm08-mode stock` starts it as the stock app (for the backup). Each restart closes the
 WebSocket, as USB drops the device; the fake keeps its state for the next client. The test hooks below are the
 cable's only.
 
@@ -677,7 +678,9 @@ def main():
                    help="an RM-08 on USB (HID 2E3C:5745; hidapi's PATH when there are several): 64-byte reports")
     g.add_argument("--fake-rm08", metavar="HOST:PORT",
                    help="a fake RM-08 on USB (tools/fakerm08.py) in front of the simulator's cable")
-    ap.add_argument("--fake-rm08-mode", choices=("ferrite", "stock", "bootloader"), default="ferrite",
+    ap.add_argument("--fake-rm08-state", metavar="STATE.json",
+                    help="the fake RM-08's chip, stock image, icons and timing (tools/fakerm08.py); its results beside it")
+    ap.add_argument("--fake-rm08-mode", choices=("ferrite", "stock", "bootloader", "reader", "restorer"), default="ferrite",
                     help="what the fake RM-08 runs at the start (default ferrite)")
     ap.add_argument("--port", type=int, default=8765, help="the WebSocket's port on 127.0.0.1 (default 8765)")
     ap.add_argument("--baud", type=int, default=115200, help="the serial rate to start at (default 115200)")
@@ -697,7 +700,7 @@ def main():
         what = f"RM-08 USB {a.hid or 'the one 2E3C:5745'}"
     elif a.fake_rm08:
         host, _, port = a.fake_rm08.rpartition(":")
-        fake = fakerm08.FakeRM08(None, None, log=log, mode=a.fake_rm08_mode)
+        fake = fakerm08.FakeRM08(None, None, log=log, mode=a.fake_rm08_mode, state_path=a.fake_rm08_state)
         make = lambda: FakeRm08Target(host or "127.0.0.1", int(port), fake)  # noqa: E731
         what = f"fake RM-08 USB ({a.fake_rm08_mode}) -> tcp {a.fake_rm08}"
     else:

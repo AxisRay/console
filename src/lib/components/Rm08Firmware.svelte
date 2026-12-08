@@ -7,6 +7,20 @@
   import { radio } from "../radio.svelte";
   import { binxProblems, loadCore } from "../core";
   import { supplyCheck } from "../batteryGuard";
+  import { rm08install as R } from "../rm08install.svelte";
+  import Rm08FfwPick from "./Rm08FfwPick.svelte";
+  import Rm08Progress from "./Rm08Progress.svelte";
+
+  void R.load();
+  // UPD-35: the language pack the radio holds, kept, once a file is chosen and Ferrite answers
+  let askedFor: unknown = null;
+  $effect(() => {
+    const s = R.ffwSummary;
+    if (fw === "ferrite" && s && askedFor !== R.ffwPicked && radio.connectedLink) {
+      askedFor = R.ffwPicked;
+      void R.languageFromRadio();
+    }
+  });
 
   const fw = $derived(rm08Firmware());
   const model = $derived(radio.shownModel);
@@ -86,8 +100,29 @@
     </section>
   {/if}
 
+  {#if fw === "ferrite"}
+    <section class="card" aria-label="Ferrite update file">
+      <h2>Update with the update file</h2>
+      <p class="sub">
+        Ferrite's update file (.ffw, one for both radios): the RM-08's image through the bootloader, then its SPI parts (texts,
+        logo, terminal pages, dictionary, airline table) and the language pack you choose. The radio switches itself off twice:
+        Console says when to press the power key.
+      </p>
+      <Rm08FfwPick />
+      <div class="row">
+        <button class="btn primary" disabled={!R.ffwSummary || !!R.running || busy || !powerOk || !viaUsb} onclick={() => R.update(powerOk)}>
+          {R.running === "update" ? "Updating…" : `Update to Ferrite ${R.ffwSummary?.version ?? ""}`}
+        </button>
+      </div>
+      <Rm08Progress job="update" />
+      {#if R.step.update === "done"}<p class="ok" data-k="rm08-updated">Updated: Console connects to the radio again.</p>{/if}
+    </section>
+  {:else if fw === "stock"}
+    <p class="sub hint" data-k="rm08-install-link">To install Ferrite with the whole-chip backup first and its SPI parts: <a href="#/install">Install</a>. Back to stock with your backup: <a href="#/restore">Back to stock</a>.</p>
+  {/if}
+
   <section class="card" aria-label="RM-08 update">
-    <h2>{fw === "stock" ? "2. Install Ferrite" : fw === "silent" ? "Update the radio waiting in its bootloader" : "Update"}</h2>
+    <h2>{fw === "stock" ? "2. Install Ferrite" : fw === "silent" ? "Update the radio waiting in its bootloader" : "Update with a .binX"}</h2>
     <p class="sub">
       {#if fw === "stock"}
         Choose Ferrite's .binX for the RM-08. The radio restarts into its bootloader, takes the file, then starts Ferrite.
@@ -136,7 +171,7 @@
   </section>
 
   {#if fw === "ferrite"}
-    <p class="sub hint">Channels and settings: Ferrite on the RM-08 doesn't write the radio's memory yet, so an update leaves them as they are.</p>
+    <p class="sub hint">Channels and settings stay as they are through an update. A bare .binX carries no SPI parts: the update file does.</p>
   {/if}
 </div>
 

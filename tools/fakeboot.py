@@ -458,7 +458,11 @@ STOCK_RESTORE = 0x60
 class FakeRestore:
     """Ferrite's side of STOCK_RESTORE after START: erase, program, CRC, FINISH, on a 4 MB chip whose Ferrite
     ranges were scrambled (as after using Ferrite). Anything that would touch calibration or the update area is
-    recorded as an error and refused, as the radio's guard refuses it."""
+    recorded as an error and refused, as the radio's guard refuses it. `writable` and `never` are the layout's
+    (the RT-950 Pro's layout 2 here; the RM-08's restorer, tools/fakerm08.py, has layout 3's)."""
+
+    writable = WRITABLE
+    never = (CAL, UPDATE)
 
     def __init__(self, mode, log=lambda *a: None, mode_path=None, as_is=False):
         """`as_is`: the restorer image's (BACKUP-13), on the chip as MODE's "flash" is, expected back with Ferrite's
@@ -469,13 +473,13 @@ class FakeRestore:
         chip = bytearray(flash)
         if as_is:
             want = bytearray(flash)
-            for s, e in WRITABLE:
+            for s, e in self.writable:
                 want[s:e] = b"\xff" * (min(e, len(want)) - s) if s < len(want) else b""
             self.want = bytes(want)
         else:
             self.want = flash
             rng = random.Random(3)
-            for s, e in WRITABLE:
+            for s, e in self.writable:
                 chip[s:e] = rng.randbytes(e - s)
         self.chip = chip
         self.buf = b""
@@ -485,8 +489,8 @@ class FakeRestore:
 
     def start_answer(self, seq):
         cal = zlib.crc32(self.chip[CAL[0]:CAL[1]])
-        rest = struct.pack("<IIB", len(self.chip), cal, len(WRITABLE))
-        for s, e in WRITABLE:
+        rest = struct.pack("<IIB", len(self.chip), cal, len(self.writable))
+        for s, e in self.writable:
             rest += struct.pack("<II", s, e)
         # The MCU's unique ID last (decision 263): the simulator's own (sim/src/fake.rs), as its INFO says, unless
         # the mode names another ("uid": 24 hex digits, the three words lowest first; "" for an older Ferrite).
@@ -495,11 +499,10 @@ class FakeRestore:
             rest += struct.pack("<III", *(int(uid[8 * i:8 * i + 8], 16) for i in range(3)))
         return link_frame(STOCK_RESTORE | 0x80, seq, b"\x00" + rest)
 
-    @staticmethod
-    def allowed(addr, n):
-        if any(addr < e and s < addr + n for s, e in (CAL, UPDATE)):
+    def allowed(self, addr, n):
+        if any(addr < e and s < addr + n for s, e in self.never):
             return False
-        return any(addr >= s and addr + n <= e for s, e in WRITABLE)
+        return any(addr >= s and addr + n <= e for s, e in self.writable)
 
     def feed(self, data):
         self.buf += data

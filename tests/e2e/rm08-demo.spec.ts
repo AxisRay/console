@@ -57,12 +57,12 @@ test("RM-08 demo: writes are offered as on the RT-950 Pro (GOAL-14 lifted), the 
   await expect(page.getByRole("region", { name: "RM-08 firmware" })).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('[data-k="rm08-not-usb"]')).toBeVisible();
   await shot(page, info, "rm08-firmware");
-  for (const [section, words] of [
-    ["install", "Not for the RM-08"],
-    ["restore", "Not for the RM-08"],
+  for (const [section, region] of [
+    ["install", "RM-08 install"],
+    ["restore", "RM-08 back to stock"],
   ]) {
     await page.goto(`/?demo=rm08#/${section}`);
-    await expect(page.locator('[data-k="not-on-this-radio"]')).toContainText(words, { timeout: 15_000 });
+    await expect(page.getByRole("region", { name: region })).toBeVisible({ timeout: 15_000 });
   }
   await shot(page, info, "rm08-restore");
 });

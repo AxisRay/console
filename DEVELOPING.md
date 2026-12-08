@@ -110,7 +110,21 @@ runs over it unchanged (transport kind `"usb"`).
 - The Firmware page on an RM-08 (`Rm08Firmware.svelte`, `rm08panel.svelte.ts`): on stock, the settings backup, then
   Ferrite's `.binX`; on Ferrite or in the bootloader, the update with any RM-08 `.binX` (Ferrite's, or Radtel's own to
   go back to stock: Console ships none). The supply guard reads Ferrite's volts; stock and the bootloader can't say,
-  so the owner confirms. After the update Console connects again by itself. Install and Back to stock point there.
+  so the owner confirms. After the update Console connects again by itself. With Ferrite running it also takes the
+  update file (`.ffw`, format 2: the RM-08's entry, its SPI parts, the language pack the radio holds kept).
+- Install and Back to stock on an RM-08 (`Rm08Install.svelte`, `Rm08Restore.svelte`, `rm08install.svelte.ts`,
+  `core/src/rm08install.rs`; BACKUP-16, UPD-34): the RT-950 Pro's flow over USB. The whole-chip backup through the
+  reader `.binX` (`mdump` of the MCU's 960 KB, each 64 KB twice; `fdumpz` of the SPI flash and `flashcrc`), saved as one
+  `.fbin` (`spi.bin`, `mcu.bin`); then the update file's RM-08 entry (its `.binX` through the bootloader, its parts
+  once Ferrite answers, the stamp); an earlier install's data erased first with the restorer. Back to stock: the
+  restorer `.binX`, `STOCK_RESTORE` from the backup, `FINISH` into the bootloader, then stock's app with its icons
+  (`binx::stock_binx`: Radtel's `.binX` and the backup's MCU dump). Each bootloader `FINISH` and the stamp switch the
+  RM-08 off: Console asks the owner to press the power key and finds it again on USB. The reader and restorer come
+  from `public/firmware` (`bundle-firmware`: `rm08_reader`, `rm08_restorer`) or Advanced.
+- The fake RM-08 (`tools/fakerm08.py`) runs what its bootloader took: the reader (fakeboot's reader, the MCU's flash
+  from `--fake-rm08-state`'s stock image and icons), the restorer (STOCK_RESTORE on layout 3's WRITABLE), a stock
+  image, or Ferrite (the simulator); it stays off for the state's `power_off_ms`. `tests/e2e/rm08-install.spec.ts`
+  makes its files with `tests/e2e/rm08files.py` (Ferrite's packer for the update file; nothing of Radtel's).
 - The e2e tests (`tests/e2e/usb.spec.ts`) use `FERRITE_E2E_RM08_SIM` (a `ferrite-sim` built with
   `--features radio-rm08`, e.g. `cargo build -p ferrite-sim --features radio-rm08 --target-dir /tmp/sim-rm08` in
   `../ferrite`), else `../ferrite/target-rm08/debug/ferrite-sim`, else the RT-950's simulator.

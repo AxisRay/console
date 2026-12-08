@@ -1,5 +1,9 @@
 <script lang="ts">
   import NotOnThisRadio from "../components/NotOnThisRadio.svelte";
+  import Rm08Restore from "../components/Rm08Restore.svelte";
+  import { radio as rm08Radio } from "../radio.svelte";
+  import { RM08 } from "../core";
+  import { rm08install } from "../rm08install.svelte";
   // Firmware › Back to stock: Ferrite off a radio (BACKUP-7, BACKUP-8, decision 263). The flow is install.svelte.ts's
   // restore (the backup into Ferrite's own ranges over the link, never calibration or the update area, then the
   // owner's stock .BTF through the bootloader); the plan and the ID checks are the core's.
@@ -32,6 +36,9 @@
   const left = $derived(eta.left(I.done, I.total));
 </script>
 
+{#if rm08Radio.shownModel?.id === RM08 || (!rm08Radio.shownModel && rm08install.holds)}
+<Rm08Restore />
+{:else}
 <NotOnThisRadio
   can={(m) => m.install}
   why={(m) =>
@@ -161,6 +168,7 @@
   </section>
 </div>
 </NotOnThisRadio>
+{/if}
 
 <style>
   .page {

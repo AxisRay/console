@@ -1,5 +1,9 @@
 <script lang="ts">
   import NotOnThisRadio from "../components/NotOnThisRadio.svelte";
+  import Rm08Install from "../components/Rm08Install.svelte";
+  import { radio as rm08Radio } from "../radio.svelte";
+  import { RM08 } from "../core";
+  import { rm08install } from "../rm08install.svelte";
   // Firmware › Install: a radio on Radtel's firmware to Ferrite (decision 261). The steps are the wizard
   // (InstallWizard.svelte), the flow install.svelte.ts; here only the start and the images under Advanced.
   // `#install` (focus) opens the wizard at once. Back to stock is its own tab (Restore.svelte).
@@ -31,6 +35,9 @@
   }
 </script>
 
+{#if rm08Radio.shownModel?.id === RM08 || (!rm08Radio.shownModel && rm08install.holds)}
+<Rm08Install />
+{:else}
 <NotOnThisRadio
   can={(m) => m.install}
   why={(m) =>
@@ -75,6 +82,7 @@
   </details>
 </div>
 </NotOnThisRadio>
+{/if}
 
 <style>
   .opt {
