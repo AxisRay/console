@@ -11,15 +11,22 @@
 //   node scripts/bundle-firmware.mjs ../ferrite/target/ferrite-tx.btf ../fw/build/target/hwtest.btf
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+// Ferrite's checkout: FERRITE_DIR, else ../ferrite beside this one.
+const fdir = resolve(root, process.env.FERRITE_DIR ?? "../ferrite");
+// The update file: both radios' (ferrite-update-2, UPD-32: `just update-file`) when there is one, else the RT-950 Pro's.
+const both = join(fdir, "target/ferrite-all-tx.ffw");
 const [
-  ferrite = join(root, "../ferrite/target/ferrite-tx.ffw"),
-  reader = join(root, "../ferrite/target/ferrite-reader.btf"),
+  ferrite = existsSync(both) ? both : join(fdir, "target/ferrite-tx.ffw"),
+  reader = join(fdir, "target/ferrite-reader.btf"),
   // BACKUP-13: the restorer (Back to stock without Ferrite running), when there is one
-  restorer = join(root, "../ferrite/target/ferrite-restorer.btf"),
+  restorer = join(fdir, "target/ferrite-restorer.btf"),
+  // BACKUP-16: the RM-08's reader and restorer (.binX, tools/mkbinx.sh reader / restorer), when there are
+  rm08Reader = join(fdir, "target/ferrite-rm08-reader.binX"),
+  rm08Restorer = join(fdir, "target/ferrite-rm08-restorer.binX"),
 ] = process.argv.slice(2);
 const out = join(root, "public/firmware");
 // Only what the manifest lists: older runs' leftovers (bench or test images) never ride along.
@@ -41,7 +48,7 @@ function entry(path) {
 // is encrypted in the .btf).
 let version;
 if (!ferrite.endsWith(".ffw")) {
-  const cargo = readFileSync(join(root, "../ferrite/Cargo.toml"), "utf8");
+  const cargo = readFileSync(join(fdir, "Cargo.toml"), "utf8");
   version = `v${cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1] ?? "?"}`;
 } else {
   // manifest.json is the zip's first entry, stored: its bytes follow the 30-byte local header and the name.
@@ -53,9 +60,13 @@ if (!ferrite.endsWith(".ffw")) {
 const readerVersion = basename(reader).startsWith("ferrite-reader") ? `ferrite-reader ${version}` : "hwtest";
 const manifest = { ferrite: { version, ...entry(ferrite) }, reader: { version: readerVersion, ...entry(reader) } };
 if (existsSync(restorer)) manifest.restorer = { version: `ferrite-restorer ${version}`, ...entry(restorer) };
+if (existsSync(rm08Reader)) manifest.rm08_reader = { version: `ferrite-rm08-reader ${version}`, ...entry(rm08Reader) };
+if (existsSync(rm08Restorer)) manifest.rm08_restorer = { version: `ferrite-rm08-restorer ${version}`, ...entry(rm08Restorer) };
 writeFileSync(join(out, "manifest.json"), JSON.stringify(manifest, null, 1) + "\n");
 const signed = (e) => (e.minisig || e.file.endsWith(".ffw") ? (e.file.endsWith(".ffw") ? " (its signature inside, if a release)" : " (signed)") : "");
 console.log(
   `public/firmware: ${manifest.ferrite.file} (${version})${signed(manifest.ferrite)}, ${manifest.reader.file}${signed(manifest.reader)}` +
-    (manifest.restorer ? `, ${manifest.restorer.file}${signed(manifest.restorer)}` : ", no restorer"),
+    (manifest.restorer ? `, ${manifest.restorer.file}${signed(manifest.restorer)}` : ", no restorer") +
+    (manifest.rm08_reader ? `, ${manifest.rm08_reader.file}` : "") +
+    (manifest.rm08_restorer ? `, ${manifest.rm08_restorer.file}` : ""),
 );

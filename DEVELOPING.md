@@ -80,6 +80,14 @@ FIRMWARE="RELEASE.ffw READER.btf RESTORER.btf" tools/desktop-build.sh release --
 
 ## The RM-08 over USB
 
+**Branch `rm08-console-ffw`** builds against Ferrite's branch `rm08-ffw` (the update file for both radios,
+`ferrite-update-2`; the RM-08 storing; its restorer), checked out as the worktree `../wt-ffw` until it is merged:
+`Cargo.toml`'s Ferrite paths name `../wt-ffw`, and the justfile exports `FERRITE_DIR=../wt-ffw` (the e2e tests'
+simulator and `tools/ffw.py`, `bundle-firmware`, the fonts read `FERRITE_DIR`, else `../ferrite`). Running Playwright
+or the scripts without `just`: `export FERRITE_DIR=../wt-ffw` first. The RM-08's simulator is `../wt-ffw`'s
+`target/rm08` build (`just sim rm08` there, or `cargo build -p ferrite-sim --features radio-rm08 --target-dir
+target/rm08`). Back to `../ferrite`: revert the commit that set these.
+
 The RM-08 talks over USB HID with stock's identity (2E3C:5745, 64-byte reports, ID 0xF0, CRC-16/XMODEM; Ferrite's
 `drivers/at32-usbd`, which the core reuses by path). The link's bytes ride in its CONSOLE reports, so the link code
 runs over it unchanged (transport kind `"usb"`).

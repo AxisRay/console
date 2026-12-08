@@ -8,6 +8,10 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 # The maintainers' release recipes (personal.just.example), when present
 import? 'personal.just'
 
+# Branch rm08-console-ffw: Ferrite's rm08-ffw (the update file for both radios, the RM-08 storing, its restorer) is
+# the worktree ../wt-ffw until it is merged. Cargo.toml points there too; drop both when it is merged.
+export FERRITE_DIR := env("FERRITE_DIR", justfile_directory() / "../wt-ffw")
+
 version := `sed -n 's/^  "version": "\(.*\)",/\1/p' package.json`
 
 # The firmware the app bundles: FIRMWARE (.env), else ../ferrite/target's build, else the release just setup downloaded

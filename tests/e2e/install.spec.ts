@@ -8,9 +8,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { allowUnsigned, expect, onRadio, shot, test } from "./helpers";
+import { ferriteDir } from "./procs";
 
 test.skip(onRadio(), "the fakes run on the simulator only");
 test.setTimeout(150_000);
@@ -238,7 +238,7 @@ test("install: back up, save, install; no SSB file asked for", async ({ page }, 
 
 /** An unsigned .ffw for the feed (firmware.spec's: ferrite's tools/ffw.py packs the image and a text part). */
 function feedFfw(btf: Buffer): Buffer {
-  const ferrite = fileURLToPath(new URL("../../../ferrite", import.meta.url));
+  const ferrite = ferriteDir;
   const d = mkdtempSync(join(tmpdir(), "ferrite-feed-"));
   const body = Buffer.from("\x01\x00\x00\x00\x08\x00\x00\x02hi", "latin1");
   const h = Buffer.alloc(32);

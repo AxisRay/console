@@ -1,15 +1,17 @@
-// The processes the tests talk to: a headless simulator (from ../ferrite) and the bridge in front of it or of the
+// The processes the tests talk to: a headless simulator (from ../ferrite, or FERRITE_DIR) and the bridge in front of it or of the
 // radio's cable, each on a free port. global-setup builds the simulator and starts the cable's bridge; each worker
 // starts its own simulator and bridge (helpers.ts), so tests on two workers never share a radio.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
-const ferrite = fileURLToPath(new URL("../../../ferrite", import.meta.url));
+/** Ferrite's checkout: FERRITE_DIR (relative to this checkout, or absolute), else ../ferrite beside it. */
+export const ferriteDir = process.env.FERRITE_DIR ? resolve(root, process.env.FERRITE_DIR) : fileURLToPath(new URL("../../../ferrite", import.meta.url));
+const ferrite = ferriteDir;
 const simExe = `${ferrite}/target/debug/ferrite-sim`;
 
 const freePort = () =>

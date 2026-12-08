@@ -7,9 +7,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { crc32 } from "../../src/lib/zip";
 import { allowUnsigned, closeWelcome, connect, disconnect, expect, onRadio, openConsole, shot, test } from "./helpers";
+import { ferriteDir } from "./procs";
 
 // The worker's bridge sets the mode file once its fixture has run, so it is read when a test runs.
 const modeFile = () => process.env.FERRITE_E2E_FAKEBOOT ?? "";
@@ -43,7 +43,7 @@ function testBtf(kb = 24, opts: { ferrite?: boolean; tag?: boolean } = {}): Buff
 
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
-const ferrite = fileURLToPath(new URL("../../../ferrite", import.meta.url));
+const ferrite = ferriteDir;
 
 /** An SPI part as ferrite-core's `part` writes it: its 32-byte header (magic, format 1, the build ID, length, CRC). */
 function part(magic: string, body: Buffer, build: string): Buffer {

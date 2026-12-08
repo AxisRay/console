@@ -3,12 +3,12 @@
 // the fixture's ten airlines: the same list leaves the button off; a longer one turns it on, and writing it over the
 // cable's raw writes (the radio restarts) leaves the radio with the new table.
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { type Page } from "@playwright/test";
 import { connect, expect, onRadio, openConsole, test } from "./helpers";
+import { ferriteDir } from "./procs";
 import { DATA } from "./sitedata";
 
-const fixture = readFileSync(fileURLToPath(new URL("../../../ferrite/tools/mkairlines-fixture.csv", import.meta.url)), "utf8");
+const fixture = readFileSync(`${ferriteDir}/tools/mkairlines-fixture.csv`, "utf8");
 
 async function serveList(page: Page, csv: string) {
   await page.route(`${DATA}/airlines/airlines.csv`, (r) => r.fulfill({ body: csv, contentType: "text/csv", headers: { "Access-Control-Allow-Origin": "*" } }));
