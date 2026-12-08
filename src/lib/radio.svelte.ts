@@ -143,7 +143,7 @@ class Radio {
   }
 
   /** Why Console doesn't write this radio's memory (channels, zones, settings, lists), or null when it does: the
-   *  RM-08's Ferrite writes no SPI flash yet. The pages grey their Write buttons with it; the link refuses such
+   *  radio's build stores nothing (none today: GOAL-14 was lifted for storing). The pages grey their Write buttons with it; the link refuses such
    *  writes before the first frame (link.ts `WritesRefused`). */
   get writeRefusal(): string | null {
     const m = this.model;

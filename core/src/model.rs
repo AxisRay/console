@@ -54,8 +54,9 @@ pub struct RadioModel {
     /// How its firmware is updated.
     pub update: Update,
     pub supply: Supply,
-    /// Console may write the radio's SPI flash (channels, zones, settings, lists). The RM-08's Ferrite writes none
-    /// yet (`ferrite_core::layout::RADIO_WRITABLE` empty): Console says so rather than failing part way.
+    /// Console may write the radio's SPI flash (channels, zones, settings, lists). Every radio does since GOAL-14
+    /// was lifted for storing (Dec 7, 2026: the RM-08 writes layout 3's `WRITABLE` as the RT-950 Pro does); kept so
+    /// a radio whose build stores nothing is said up front rather than failing part way.
     pub spi_writes: bool,
     /// The Install page's flows (the reader backup, the SSB patch, back to stock): they need the UART bootloader.
     pub install: bool,
@@ -90,7 +91,7 @@ pub const MODELS: [RadioModel; 2] = [
         tag: "C8000       ",
         update: Update::Binx,
         supply: Supply::Fixed { amber_mv: 11_500, red_mv: 11_000 },
-        spi_writes: false,
+        spi_writes: true,
         install: false,
         bluetooth: false,
         backup_prefix: "rm08",
@@ -129,8 +130,8 @@ mod tests {
             }
             (c, f) => panic!("supply: Console {c:?}, ferrite {f:?}"),
         }
-        // No SPI writes where ferrite's layout lets the link write nothing.
-        assert_eq!(m.spi_writes, !ferrite_core::layout::RADIO_WRITABLE.is_empty());
+        // Every radio's link writes layout 3's writable ranges (GOAL-14 lifted for storing).
+        assert_eq!(m.spi_writes, !ferrite_core::layout::WRITABLE.is_empty());
         assert_eq!(m.update == Update::Btf, m.id == RT950);
     }
 

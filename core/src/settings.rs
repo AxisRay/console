@@ -1575,7 +1575,6 @@ mod tests {
     /// in its first-run Setup) takes the radio-only settings from the radio, so the dry run through ferrite's own
     /// link session finds nothing it would keep: the rest is written. The names say what stays the radio's.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn a_loaded_file_keeps_the_radio_only_settings() {
         let d = Settings::DEFAULT;
         let radio = Settings { region: 0, setup_done: false, ..d };
@@ -1595,7 +1594,6 @@ mod tests {
     /// LINK-21.1 (console#80): the home channel and the FM radio's frequency (no menu item) changed on the radio
     /// since the read survive a write of other edits, and the dialog lists them as the radio's changes.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn merge_keeps_what_the_radio_changed() {
         let d = Settings::DEFAULT;
         let edited = Settings { theme: d.theme ^ 1, ..d };
@@ -1691,7 +1689,6 @@ mod tests {
     /// console#53: every level setting goes down as well as up, from anywhere in its range (the knob's way down
     /// from the top went back through the starting value, and stopped there).
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn every_level_goes_down_and_up() {
         let mut r = radio_with(Settings::DEFAULT);
         let base = read_over_link(&mut r);
@@ -1749,7 +1746,6 @@ mod tests {
 
     /// The view: the menu's numbers, names and values; choices from the knob; LINK-5's read only.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn view_is_the_menus() {
         let rec = record_of(&changed_radio());
         let v = view(&rec);
@@ -1861,7 +1857,6 @@ mod tests {
     /// DISP-18.3: Console sets the Colour theme's colour in any theme (the radio's menu greys it outside Colour),
     /// and the theme stays as it was.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn colour_is_set_in_any_theme() {
         let rec = record_of(&changed_radio()); // Daylight
         let new = set(&rec, "0 7 1 2", "Sodium").unwrap();
@@ -1872,7 +1867,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn set_and_diff() {
         let rec = record_of(&changed_radio());
         let new = set(&rec, "0 7 1", "Cyberpunk").unwrap();
@@ -1913,7 +1907,6 @@ mod tests {
     /// A changed setting survives the write through ferrite's link session and reads back; the plan finds no
     /// problems; a write the radio would partly keep (a LINK-5 setting in the record) is a problem.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn write_and_read_back() {
         let s = changed_radio();
         let mut radio = radio_with(s);
@@ -1976,7 +1969,6 @@ mod tests {
     /// written for it.
     /// (The RM-08 has no Battery Save, UI rule 13: its build checks the same with the message sound, 0 7 5 5.)
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn term_setting_write_and_read_back() {
         let (id, was, to) = if RM08_BUILD { ("0 7 5 5", "Packet", "Droid") } else { ("0 7 7 1", "Level 1", "Level 3") };
         let s = changed_radio();
@@ -2027,7 +2019,6 @@ mod tests {
     /// fields set by hand). Every other menu item is a page or named in its group's note. A setting added to the
     /// radio without Console support fails here.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn every_menu_setting_is_in_console() {
         let mut s = changed_radio();
         s.region = 1; // WX-3: weather alerts aren't greyed

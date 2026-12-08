@@ -772,7 +772,6 @@ mod tests {
     /// The stock radio's channel list as other tools save it (made-up rows, the columns of a user's file, Nov 16,
     /// 2026): RX and TX MHz, tones as OFF, CTCSS or D023N/D023I, Bandwidth, Scan, Zone.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn stock_list() {
         let file = "Index,Name,RX MHz,TX MHz,Duplex,Offset,RX Tone,TX Tone,Bandwidth,Power,Mode,Encrypt,Scrambler,Busy Lock,Scan,FHSS,FHSS Code,Signal Group,PTT ID,Zone\r\n\
 1,Simplex,146.52000,146.52000,,0.000,OFF,OFF,Wide,High,FM,0,0,false,true,false,,0,0,Local\r\n\
@@ -807,7 +806,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn imports_chirps_columns() {
         let i = import(FILE, &zones()).unwrap();
         assert_eq!(i.skipped, 0, "{:?}", i.notes); // WFM imports (BCR-33)
@@ -843,7 +841,6 @@ mod tests {
 
     /// Export then import gives the same channels (zones by name in Comment, tones in CHIRP's columns).
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn round_trip() {
         let z = zones();
         let first = import(FILE, &z).unwrap().channels;
@@ -858,7 +855,6 @@ mod tests {
     /// NAM (narrow AM, ferrite decision 447) is CHIRP's NAM both ways, stored as 7 with the narrow filter; the stock
     /// list's AM with Bandwidth Narrow is NAM too.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn nam_round_trip() {
         let z = zones();
         let csv = "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip\r\n\
@@ -885,7 +881,6 @@ mod tests {
 
     /// Every pair of tone words survives CHIRP's columns.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn tone_pairs() {
         let words = ["off", "88.5", "100.0", "D023N", "D023I", "D754N"];
         for tx in words {
@@ -922,7 +917,6 @@ mod tests {
     /// A CHIRP "Export to CSV" from a radio (tests/e2e/fixtures/chirp-radio-export.csv): Location from 0, every
     /// column, power in watts; the DV row skipped with its note (WFM imports: BCR-33).
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn chirp_radio_export() {
         let i = import(RADIO, &zones()).unwrap();
         assert_eq!((i.channels.len(), i.skipped), (11, 1), "{:?}", i.notes);
@@ -951,7 +945,6 @@ mod tests {
     /// RepeaterBook's CHIRP download (tests/e2e/fixtures/repeaterbook-bc.csv: invented southern BC repeaters,
     /// fictional callsigns): Location from 1, a city in Comment that names no zone.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn repeaterbook_export() {
         let i = import(REPEATERBOOK, &zones()).unwrap();
         assert_eq!((i.channels.len(), i.skipped, i.notes.len()), (12, 0, 0), "{:?}", i.notes);
@@ -972,7 +965,6 @@ mod tests {
     /// Latitude and Longitude are the channels' positions (LINK-53), rounded to the radio's 1e-7 degree; a row
     /// without them has none. "Lat" and "Long" headers work too; CHIRP's export writes none.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn repeaterbook_positions() {
         let i = import(include_str!("../../tests/e2e/fixtures/repeaterbook-latlon.csv"), &[]).unwrap();
         assert_eq!((i.channels.len(), i.notes.len()), (3, 0), "{:?}", i.notes);
@@ -1017,7 +1009,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn new_zone_numbers() {
         let i = import(FILE, &zones()).unwrap();
         assert!(i.channels.iter().any(|c| c.zone == Some(1))); // "Repeaters" by Comment
@@ -1080,7 +1071,6 @@ mod tests {
     /// frequency in Offset, which CHIRP's own `off` (TX disabled) leaves alone. A CHIRP file's `off` with a shift
     /// left in Offset (0.6) keeps it as a + shift.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn issue85_rx_only_keeps_shift() {
         let mut a = chan(1, "146.94").with_shift("-0.6").unwrap();
         let mut b = chan(2, "443.5").with_shift("+5").unwrap();
@@ -1103,7 +1093,6 @@ mod tests {
     /// Issue #85 item 2 (TONE-15's 60.0-260.0 Hz): "88.50" and "88.500000" are 88.5; a tone the mode uses that
     /// isn't one (123.45, 300.0, a DCS code 999) is a note, not silently none.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn issue85_tone_formats() {
         assert_eq!(parse_tone("88.50"), Ok(885));
         assert_eq!(parse_tone("88.500000"), Ok(885));
@@ -1127,7 +1116,6 @@ mod tests {
     /// Issue #85 item 3: a signed Offset is the direction when Duplex is blank or agrees; one that disagrees keeps
     /// Duplex with a note; a negative split is a note. Never silently simplex.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn issue85_signed_offset() {
         let f = "Location,Name,Frequency,Duplex,Offset\r\n\
                  1,A,146.940000,,-0.600000\r\n\
@@ -1147,7 +1135,6 @@ mod tests {
     /// Issue #85 item 4: CHIRP's one Skip column keeps S for a channel both skipped and priority, and the export
     /// says which lost priority; P alone and S alone come back as they were.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn issue85_skip_and_priority() {
         let mut a = chan(1, "146.52");
         (a.skip, a.priority) = (true, true);
@@ -1164,7 +1151,6 @@ mod tests {
 
     /// Issue #85 item 5: zones named apart only by case stay apart (the exact name first, then any case).
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn issue85_zone_case() {
         let z = vec![ZoneView::new(1, "Local"), ZoneView::new(2, "LOCAL"), ZoneView::new(3, "Hills")];
         let mut a = chan(1, "146.52");
@@ -1182,7 +1168,6 @@ mod tests {
     /// Issue #85 item 6 (CHAN-31: space is a name character): a name's leading spaces are kept both ways (quoted
     /// on export; CHIRP's reader keeps them too); trailing ones go, as `ChanView::channel` drops them.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn issue85_name_spaces() {
         let mut a = chan(1, "146.52");
         a.name = "  Indent".into();

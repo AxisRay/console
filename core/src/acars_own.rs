@@ -136,7 +136,6 @@ mod tests {
 
     /// ACARS-3.2: through Radio Settings: its own set, diff and write plan (the record's write after the settings').
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn acars_3_2_written_through_the_plan() {
         use crate::radioside::RadioSide;
         use crate::settings::{self, record_of};

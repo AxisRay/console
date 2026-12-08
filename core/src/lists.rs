@@ -265,7 +265,6 @@ mod tests {
     /// LINK-58: a preset's skip list written and read back through ferrite's session; it stays with its preset when
     /// the one before is deleted; one outside the range is refused with ferrite's reason.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn preset_skips_through_ferrites_link() {
         use ferrite_app::data::RangePreset;
         let mut r = RadioSide::new();
@@ -286,7 +285,6 @@ mod tests {
     /// LINK-54: the nine quick messages read as the factory texts; one Console sets reads back as the owner's, the
     /// factory flag puts it back, and a text APRS can't carry is refused with ferrite's reason.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn quick_messages_through_ferrites_link() {
         let mut r = RadioSide::new();
         let q: Vec<QuickMessage> = all(&mut r, what::QUICK).iter().map(|x| quick_from_record(&x.1).unwrap()).collect();
@@ -314,7 +312,6 @@ mod tests {
     /// to another in one `WRITE_MANY` frame, whatever was added, moved or deleted; a bad name is refused with
     /// ferrite's reason.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn waypoints_through_ferrites_link() {
         let mut r = RadioSide::new();
         assert!(waypoints(&mut r).is_empty());
@@ -342,7 +339,6 @@ mod tests {
     /// LINK-75, DEC-24: a pager name written through ferrite's own session and read back; the radio's checks give
     /// the reasons (capcode, name); an empty record clears it.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn link_75_pager_names_through_ferrites_link() {
         let n = PagerName { capcode: 1_234_567, name: "Fire hall 3".into() };
         assert_eq!(pager_record(Some(&n)).len(), 16);
@@ -358,7 +354,6 @@ mod tests {
     /// LINK-56: a DTMF memory with its name written and read back (the symbols in capitals), cleared with an empty
     /// record; bad symbols refused with ferrite's reason; only the memories set are listed.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn dtmf_through_ferrites_link() {
         let mut r = RadioSide::new();
         assert!(all(&mut r, what::DTMF).is_empty());
@@ -377,7 +372,6 @@ mod tests {
     /// The editors' checks are ferrite's: a quick message APRS can't carry, a waypoint without a name or off the
     /// globe, DTMF symbols the dialer can't send; the factory texts are the radio's.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn checks_are_ferrites() {
         assert_eq!(quick_factory().len(), QUICK_COUNT as usize);
         assert!(quick_factory().iter().all(|t| !t.is_empty()));

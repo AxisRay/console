@@ -1,6 +1,6 @@
 // One Console for both radios (core/src/model.rs): the demo radio as an RM-08 (`?demo=rm08`, the RM-08's wasm core)
 // names itself in HELLO, and Console follows: the landscape screen, the RM-08's face (front keys and the hand mic),
-// its supply in volts, writes refused up front, the UART bootloader's pages not offered. The demo as an RT-950 Pro
+// its supply in volts, writes offered (GOAL-14 lifted for storing), its own Install and Back to stock. The demo as an RT-950 Pro
 // (`?demo`) stays as it was. Screenshots: test-results/shots/sim-rm08-*.png.
 import { expect, noSaveDialog, shot, test, onRadio } from "./helpers";
 import type { Page } from "@playwright/test";
@@ -42,27 +42,16 @@ test("RM-08 demo: its screen, face, supply and keys", async ({ page }, info) => 
   await shot(page, info, "rm08-live-bare");
 });
 
-test("RM-08 demo: writes are refused up front, the UART bootloader's pages are not offered", async ({ page }, info) => {
+test("RM-08 demo: writes are offered as on the RT-950 Pro (GOAL-14 lifted), the RM-08's own firmware pages", async ({ page }, info) => {
   await openDemo(page, "rm08");
   await page.goto("/?demo=rm08#/channels");
   await expect.poll(() => model(page), { timeout: 15_000 }).toBe("rm08");
-  const note = page.locator('[data-k="writes-refused"]');
-  await expect(note).toContainText("Writing to the RM-08 isn't supported yet");
+  await expect(page.locator('[data-k="writes-refused"]')).toHaveCount(0);
   const toolbar = page.getByRole("toolbar", { name: "Channels" });
   await toolbar.getByRole("button", { name: "Read from radio" }).click();
-  await expect(toolbar.getByRole("button", { name: /^Write to radio/ })).toBeDisabled();
+  await expect(toolbar.getByRole("button", { name: /^Write to radio/ })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).ferrite.radio.writeRefusal)).toBeNull();
   await shot(page, info, "rm08-channels");
-  // The link itself refuses a write before any frame goes out
-  const refused = await page.evaluate(async () => {
-    const link = (window as any).ferrite.radio.connectedLink;
-    try {
-      await link.ok(0x11, new Uint8Array([2, 0, 0, 0, 0])); // WRITE (ferrite_core::link::msg::WRITE)
-      return "sent";
-    } catch (e) {
-      return (e as Error).message;
-    }
-  });
-  expect(refused).toMatch(/^Writing to the RM-08 isn.t supported yet/); // WritesRefused, before any frame
   // Firmware: the RM-08's own page (a .binX over its USB: usb.spec.ts); the demo isn't on USB
   await page.goto(`/?demo=rm08#/firmware`);
   await expect(page.getByRole("region", { name: "RM-08 firmware" })).toBeVisible({ timeout: 15_000 });

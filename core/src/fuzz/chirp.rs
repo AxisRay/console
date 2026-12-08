@@ -215,7 +215,6 @@ fn chirp_held_channels_round_trip() {
 /// again: ferrite's link takes the HF modes on HF channels since ferrite#202 (LINK-41, CHAN-26); it refused them
 /// ("mode or step out of range") before.
 #[test]
-#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn chirp_ssb_channels_round_trip() {
     let zs = zones();
     for seed in seeds(50) {
@@ -239,7 +238,6 @@ fn chirp_ssb_channels_round_trip() {
 /// A big file (a RepeaterBook country, CHIRP's biggest radios): every location past the radio's 4000 is
 /// skipped with a note, the rest come in.
 #[test]
-#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn chirp_big_file() {
     let zs = zones();
     timed("chirp_big_file", || {

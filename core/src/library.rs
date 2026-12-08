@@ -761,7 +761,6 @@ mod tests {
     /// A run of free numbers, a new zone at the end, an existing one by name; every channel passes
     /// ferrite's own check.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn numbers_and_zones() {
         let items = [
             item("FRS 1", 462.5625, Some(462.5625), "NFM", "FRS"),
@@ -784,7 +783,6 @@ mod tests {
 
     /// TX as a shift, or split beyond 10 MHz.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn duplex() {
         let items = [item("GMRS 15R", 462.55, Some(467.55), "NFM", ""), item("Split", 145.8, Some(437.8), "FM", "")];
         let a = add(&items, &Set::default(), true);
@@ -795,7 +793,6 @@ mod tests {
 
     /// A repeater: TX as its shift, the access tone sent, the receive tone apart (none, or another).
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn repeater_tones() {
         let mut a = item("VE7RHS", 145.27, Some(144.67), "FM", "Repeaters");
         a.tone = Some("100.0".into());
@@ -814,7 +811,6 @@ mod tests {
 
     /// Airband: AM, RX only, ferrite takes it; 8.33 kHz channels get the 8.33 step.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn airband() {
         let mut it = item("CYVR TWR", 119.55, None, "AM", "CYVR");
         it.rx_only = true;
@@ -832,7 +828,6 @@ mod tests {
     /// AM becomes NAM on the airband (108-137 MHz) only; a mode given otherwise stays, and an AM channel already in
     /// the table is not added again as NAM.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn airband_nam() {
         assert_eq!(airband_mode("AM", 108.0), "NAM");
         assert_eq!(airband_mode("AM", 137.0), "NAM");
@@ -861,7 +856,6 @@ mod tests {
 
     /// Ferrite's refusals: a frequency it can't tune is skipped with its words; a mode it hasn't (DV) too.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn refusals() {
         let a =
             add(&[item("Too high", 700.0, None, "FM", ""), item("Bad mode", 146.5, None, "DV", "")], &Set::default(), true);
@@ -872,7 +866,6 @@ mod tests {
 
     /// The same entry twice, or one the table holds, goes in once.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn duplicates() {
         let items = [
             item("Calling", 146.52, None, "FM", ""),
@@ -886,7 +879,6 @@ mod tests {
 
     /// 4000 channels at most: the rest skipped with a note.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn full() {
         let items: Vec<Item> = (0..4005).map(|i| item("x", 420.0 + i as f64 * 0.0125, None, "NFM", "")).collect();
         let a = add(&items, &Set::default(), true);
@@ -897,7 +889,6 @@ mod tests {
 
     /// CHAN-35: a zone's 257th goes on in "<zone> 2" (its settings copied), or is skipped without `split`.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn zone_cap() {
         let items: Vec<Item> = (0..300).map(|i| item("r", 440.0 + i as f64 * 0.0125, None, "NFM", "Repeaters")).collect();
         let a = add(&items, &Set::default(), true);
@@ -921,7 +912,6 @@ mod tests {
 
     /// No run long enough: the gaps, lowest first.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn gaps() {
         let t = Set {
             zones: vec![],
@@ -1003,7 +993,6 @@ mod tests {
     /// Every channel of every fixed set goes in as ferrite takes it (TX, or RX only where ferrite won't
     /// transmit); none is refused outright.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn fixed_sets() {
         let sets: Vec<FixedSet> = serde_json::from_str(include_str!("../../public/data/fixed-channels.json")).unwrap();
         assert!(sets.len() >= 8);
@@ -1044,7 +1033,6 @@ mod tests {
     /// data.ferritefw.dev's region files (fixed-1: the extra keys are ignored) go in the same way: every channel
     /// of every set, none refused outright; licence-free sets as the user can transmit on them, at low power.
     #[test]
-    #[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
     fn fixed_region_files() {
         #[derive(Deserialize)]
         struct File {

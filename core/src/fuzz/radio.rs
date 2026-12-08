@@ -216,7 +216,6 @@ fn channel_bytes(rng: &mut Rng, zones: u16, wide: bool) -> Vec<u8> {
 /// very same channel, which ferrite takes again: an edit elsewhere in the table never changes a channel nobody
 /// touched.
 #[test]
-#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn channel_records_survive_the_view() {
     channel_records(false, 10_000);
 }
@@ -225,7 +224,6 @@ fn channel_records_survive_the_view() {
 /// a name ending in a space. Ferrite's link took them and Console's view then changed or refused them; since
 /// ferrite#147 the link refuses them (LINK-41.4), so every record the radio takes round-trips through the view.
 #[test]
-#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn channel_records_out_of_range_survive_the_view() {
     channel_records(true, 3000);
 }
@@ -291,7 +289,6 @@ fn zone_bytes(rng: &mut Rng, wide: bool) -> Vec<u8> {
 
 /// Zone records the same way: the radio takes it, Console's view gives it back unchanged.
 #[test]
-#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn zone_records_survive_the_view() {
     zone_records(false);
 }
@@ -300,7 +297,6 @@ fn zone_records_survive_the_view() {
 /// ("priority channel: 1 to 4000"), blocking every channel write. Since ferrite#148 the link refuses them (LINK-41.3),
 /// so every zone the radio takes, Console's view gives back.
 #[test]
-#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn zone_records_out_of_range_survive_the_view() {
     zone_records(true);
 }

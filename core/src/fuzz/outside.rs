@@ -56,7 +56,6 @@ fn item(rng: &mut Rng) -> Item {
 /// Library entries into a table: nothing panics, and what is added (with the table) plans without problems: every
 /// channel and zone the library adds is one the radio takes.
 #[test]
-#[cfg_attr(feature = "radio-rm08", ignore = "the RM-08 build refuses writes (GOAL-14)")]
 fn library_add() {
     timed("library_add", || {
         for seed in seeds(250) {
