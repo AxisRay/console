@@ -26,7 +26,7 @@
 //!   factory's same data on both), so its CRC is only a check against a blank or damaged file.
 
 use crate::firmware::{self, check_image, pack, unpack, Update, APP_BASE, APP_MAX, BOOT_MAX, FERRITE_MARK};
-use ferrite_core::layout::{CALIBRATION, LAYOUT_HEADER, MIGRATE_MARK, UPDATE_AREA, V2_HEADER, WRITABLE};
+use ferrite_core::layout::{BOOT_FONTS, CALIBRATION, LAYOUT_HEADER, MIGRATE_MARK, UPDATE_AREA, V2_HEADER, WRITABLE};
 use ferrite_store::store::{HEADER_MAGIC, MARK_LEN, MARK_MAGIC};
 use ferrite_core::sha256::sha256;
 use serde::Serialize;
@@ -903,11 +903,12 @@ pub fn ferrite_update(btf: &[u8], patch: Option<&[u8]>) -> Result<(Update, Optio
 
 // ---- back to stock (STOCK_RESTORE) ----
 
-/// Whether any of `len` bytes at `addr` is calibration or the update area: never written by Console.
+/// Whether any of `len` bytes at `addr` is calibration, the stock bootloader's fonts or the update area: never
+/// written by Console (BACKUP-16.2, the restorer's NEVER).
 pub fn never_written(addr: u32, len: u32) -> bool {
     let end = addr as u64 + len as u64;
     let hit = |r: &core::ops::Range<u32>| (addr as u64) < r.end as u64 && (r.start as u64) < end;
-    hit(&CALIBRATION) || hit(&UPDATE_AREA) || end > u32::MAX as u64
+    hit(&CALIBRATION) || hit(&BOOT_FONTS) || hit(&UPDATE_AREA) || end > u32::MAX as u64
 }
 
 /// The radio's `START` answer: chip size, calibration CRC-32, its ranges, then the MCU's unique ID (decision 263;
@@ -963,7 +964,7 @@ pub struct RestorePlan {
     pub confirm_uid: Option<String>,
 }
 
-fn op(kind: &'static str, code: u8, addr: u32, len: u32, data: &[u8], expect: Option<u32>) -> RestoreOp {
+pub(crate) fn op(kind: &'static str, code: u8, addr: u32, len: u32, data: &[u8], expect: Option<u32>) -> RestoreOp {
     let mut payload = vec![code];
     payload.extend_from_slice(&addr.to_le_bytes());
     if kind == "crc" {

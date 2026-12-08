@@ -48,24 +48,15 @@ pub fn write_plan(table: &[u8]) -> Result<Vec<Step>, String> {
     if air::check_table(table).is_none() {
         return Err("not an airline table".into());
     }
-    ffw::write_plan(&[Part { file: format!("spi/{}", air::FILE), addr: AIRLINES.start, data: table.to_vec() }])
+    ffw::write_plan(&[Part { file: format!("spi/{}", air::FILE), addr: AIRLINES.start, data: table.to_vec() }], ferrite_core::layout::LAYOUT_VERSION)
 }
 
-/// The list's CSV as an update with one part (for the installer's writer: Console's `FfwFile`) and its raw writes.
-pub fn update(csv: &str) -> Result<(ffw::Ffw, Vec<Step>), String> {
+/// The list's CSV as one part to write the way an update's parts go (for the installer's writer: Console's
+/// `FfwFile`), and its raw writes.
+pub fn update(csv: &str) -> Result<(Vec<Part>, Vec<Step>), String> {
     let table = pack(csv)?;
     let steps = write_plan(&table)?;
-    let manifest = ffw::Manifest {
-        format: ffw::FORMAT.into(),
-        build: String::new(),
-        version: String::new(),
-        model: ffw::MODEL.into(),
-        kind: "airlines".into(),
-        layout: ferrite_core::layout::LAYOUT_VERSION,
-        files: Vec::new(),
-    };
-    let parts = vec![Part { file: format!("spi/{}", air::FILE), addr: AIRLINES.start, data: table }];
-    Ok((ffw::Ffw { manifest, signed: None, btf: Vec::new(), parts }, steps))
+    Ok((vec![Part { file: format!("spi/{}", air::FILE), addr: AIRLINES.start, data: table }], steps))
 }
 
 /// ferrite's fixture list (ten airlines) and the table its packer made from it.
@@ -95,7 +86,7 @@ mod tests {
         assert!(write_plan(&t[..t.len() - 1]).is_err());
         assert!(pack("iata,icao,name\n").is_err(), "no airlines");
         assert!(pack("nothing here\n").is_err());
-        let (f, steps) = update(FIXTURE_CSV).unwrap();
-        assert_eq!((f.parts.len(), f.parts[0].data.len(), steps.len()), (1, t.len(), plan.len()));
+        let (parts, steps) = update(FIXTURE_CSV).unwrap();
+        assert_eq!((parts.len(), parts[0].data.len(), steps.len()), (1, t.len(), plan.len()));
     }
 }

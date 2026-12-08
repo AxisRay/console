@@ -202,6 +202,16 @@ export type Rm08Task = wasm.Rm08Task;
 export const binxProblems = (data: Uint8Array): string[] => JSON.parse(wasm.binx_problems(data));
 export const binxPack = (raw: Uint8Array): Uint8Array => wasm.binx_pack(raw);
 export const binxDecode = (data: Uint8Array): Uint8Array => wasm.binx_decode(data);
+// The RM-08's whole-chip backup, install and way back (core/src/rm08install.rs, BACKUP-16).
+/** What a .binX holds: "reader", "restorer", "image", or "" when it isn't an RM-08 file. */
+export const rm08ImageKind = (file: Uint8Array): "reader" | "restorer" | "image" | "" => rt950.rm08_image_kind(file) as "reader" | "restorer" | "image" | "";
+export const rm08SysFlash = (line: string): number | null => rt950.rm08_sys_flash(line) ?? null;
+export const rm08MdumpCommand = (addr: number, n: number): string => rt950.rm08_mdump_command(addr, n);
+export const rm08ParseMcuChunk = (text: string, addr: number, n: number): Uint8Array | null => rt950.rm08_parse_mcu_chunk(text, addr, n) ?? null;
+/** BACKUP-16.2: stock's app (Radtel's .binX) with its icons from the backup's MCU dump, as a .binX; throws when the
+ *  dump isn't of this stock. */
+export const rm08StockBinx = (stock: Uint8Array, mcu: Uint8Array): Uint8Array => rt950.rm08_stock_binx(stock, mcu);
+export const rm08StockNotes = (stock: Uint8Array, mcu: Uint8Array): string[] => JSON.parse(rt950.rm08_stock_notes(stock, mcu));
 
 /** LINK-13.4: one receive-audio block's samples (12 kHz µ-law decoded, 16-bit); empty for a keep-alive. */
 export const audioDecode = (p: Uint8Array): Int16Array => wasm.audio_decode(p);
@@ -868,14 +878,36 @@ export type FfwFile = rt950.FfwFile;
 /** ACARS-6.1: an airline table's header (16 bytes: the radio's, or `FfwFile.airlines(csv).head(16)`), or null. */
 export type AirlineTable = { rows: number; crc: number; rows_at: number; rows_len: number };
 export const airlinesHeader = (h: Uint8Array): AirlineTable | null => JSON.parse(wasm.airlines_header(h));
+/** A checked update file (`FfwFile.summary()`): the radio's plan (its build, kind, layout, MCU image, parts and
+ *  language pack), then every radio in the file (format 2, UPD-32) and the files they share. */
 export type FfwSummary = {
+  format?: string;
   version: string;
+  release?: string;
   build: string;
   kind: string;
   layout: number;
   /** The release's trusted comment; null for an unsigned file (the developer option). */
   signed: string | null;
+  model?: string;
+  mcu?: { file: string; type: ".btf" | ".binX"; size: number };
   parts: { file: string; addr: number; size: number }[];
+  /** The language pack chosen (UPD-35), or null: English alone. */
+  language?: string | null;
+  languages: { option: string; name: string }[];
+  models: {
+    model: string;
+    name: string;
+    build: string;
+    kind: string;
+    layout: number;
+    min_flash: number | null;
+    mcu: string;
+    mcu_size: number;
+    parts: { part: string; file: string; addr: number; size: number; shared: boolean }[];
+    languages: { option: string; name: string }[];
+  }[];
+  shared: string[];
 };
 export type MigrateSummary = {
   notes: string[];

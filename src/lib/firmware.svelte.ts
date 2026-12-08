@@ -9,6 +9,7 @@ import {
   FfwFile,
   FirmwareUpdate,
   P,
+  RT950,
   type FfwSummary,
   bootProbe,
   bootResultText,
@@ -252,7 +253,7 @@ class Firmware {
     this.signature = null;
     let f: FfwFile;
     try {
-      f = new FfwFile(new Uint8Array(await file.arrayBuffer()), this.devUnsigned && !release); // UPD-27
+      f = new FfwFile(new Uint8Array(await file.arrayBuffer()), this.devUnsigned && !release, RT950); // UPD-27; UPD-34: the RT-950 Pro's entry
     } catch (e) {
       this.check = null;
       this.bytes = null;

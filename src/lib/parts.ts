@@ -16,7 +16,14 @@ export type PartsProgress = (message: string, done: number, total: number) => vo
  * Writes `ffw`'s parts over `link` (the cable, open, past HELLO), then waits for the radio to come back on `t`.
  * `held` throws when the cable went away.
  */
-export async function writeParts(t: Transport, link: Link, ffw: FfwFile, progress: PartsProgress, held: () => void): Promise<void> {
+export async function writeParts(
+  t: Transport,
+  link: Link,
+  ffw: FfwFile,
+  progress: PartsProgress,
+  held: () => void,
+  opts: { atStamp?: "reconnect" | "return" } = {},
+): Promise<void> {
   const n = ffw.len();
   for (let i = 0; i < n; i++) {
     held();
@@ -47,6 +54,12 @@ export async function writeParts(t: Transport, link: Link, ffw: FfwFile, progres
       const got = new DataView(rest.buffer, rest.byteOffset).getUint32(0, true);
       if (got !== want >>> 0) throw new Error(`${ffw.region(i)} read back differently: write the parts again (the firmware works without them meanwhile).`);
     }
+  }
+  // The RM-08 switches off at the stamp's restart (a reset drops its power hold, UPD-31.3): its caller asks the owner
+  // to switch it on and finds it again on USB.
+  if (opts.atStamp === "return") {
+    link.close();
+    return;
   }
   progress("The radio restarts with its parts; connecting again…", n, n);
   link.close();

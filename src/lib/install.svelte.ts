@@ -37,6 +37,7 @@ import {
   nameUid,
   parseMdump,
   P,
+  RT950,
   readerHasFdumpz,
   readerLine,
   RestorePlan,
@@ -587,7 +588,7 @@ class Install {
     if (/\.ffw$/i.test(p.name)) {
       let f: FfwFile;
       try {
-        f = new FfwFile(p.bytes, devOpts.allowUnsigned);
+        f = new FfwFile(p.bytes, devOpts.allowUnsigned, RT950); // UPD-34: the RT-950 Pro's entry
       } catch (e) {
         const c = firmwareCheck(new Uint8Array(0));
         c.problems = (e as Error).message.split("\n");

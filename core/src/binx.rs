@@ -78,8 +78,15 @@ pub fn problems(data: &[u8]) -> Vec<String> {
     bad
 }
 
-/// binx.py's `check_image`, for a flat image `pack` takes (stricter: the stack in the 96 KB of RAM, the reset
-/// vector past the vector table).
+/// The end of the RM-08's MCU flash (960 KB): the bootloader writes nothing past it, and a read past it faults.
+pub const FLASH_END: u32 = 0x080F_0000;
+/// Where the bootloader looks for a staged update, and the magic that makes it install from there (binx.py).
+pub const STAGED_AT: u32 = 0x0808_0000;
+pub const STAGED_MAGIC: [u8; 2] = [0x5A, 0xA5];
+
+/// binx.py's `check_image`, for a flat image (`pack`'s, a decoded `.binX`, an update file's RM-08 image): the model
+/// tags, the stack in the 96 KB of RAM, the reset vector past the vector table, inside the 960 KB of flash, and no
+/// staged-update magic where the bootloader would take it for one.
 pub fn check_flat(raw: &[u8]) -> Vec<String> {
     if raw.len() < ENC_START + 16 {
         return vec![format!("too short: {} bytes", raw.len())];
@@ -97,8 +104,12 @@ pub fn check_flat(raw: &[u8]) -> Vec<String> {
     if !(reset & 1 == 1 && APP_BASE + 0x100 <= reset && (reset as u64) < APP_BASE as u64 + raw.len() as u64) {
         bad.push(format!("reset vector {reset:#010x} is not Thumb code inside the image"));
     }
-    if APP_BASE as usize + raw.len() > 0x0810_0000 {
+    if APP_BASE as u64 + raw.len() as u64 > FLASH_END as u64 {
         bad.push("runs past the end of the MCU's flash".into());
+    }
+    let o = (STAGED_AT - APP_BASE) as usize;
+    if raw.get(o..o + 2) == Some(&STAGED_MAGIC[..]) {
+        bad.push(format!("0xA55A at {STAGED_AT:#x}: the bootloader's staged-update magic (it would try to install from there)"));
     }
     bad
 }
@@ -144,6 +155,57 @@ pub fn packets(data: &[u8]) -> Vec<[u8; PACKET]> {
             p
         })
         .collect()
+}
+
+/// The MCU dump's base (the reader's `mdump` from 0x08000000: the bootloader, then the app).
+pub const MCU_BASE: u32 = 0x0800_0000;
+
+/// Stock as it was on the radio (`tools/rm08.py stock-image`, BACKUP-16.2): Radtel's app (`stock`, its `.binX`
+/// decoded, trailing 0xFF dropped) and, after it, what stock keeps in MCU flash past its own image (its menu icons at
+/// 0x08080000, which no `.binX` carries), taken from the backup's MCU dump (`mcu`, 0x08000000 up). Only bytes from
+/// APP_BASE up: the bootloader (0x08000000-0x08003FFF) is never part of it. The dump must be of this stock: the last
+/// 128 KB of its app match the file's (the reader only wrote over the app's start). Returns the image from APP_BASE
+/// and what it holds, one note a line.
+pub fn stock_image(stock: &[u8], mcu: &[u8]) -> Result<(Vec<u8>, Vec<String>), String> {
+    let mut app = crypt(stock);
+    while app.last() == Some(&0xFF) {
+        app.pop();
+    }
+    let bad = problems(&app);
+    if !bad.is_empty() {
+        return Err(format!("the stock file isn't an RM-08 image: {}", bad.join("; ")));
+    }
+    let need = (FLASH_END - MCU_BASE) as usize;
+    if mcu.len() < need {
+        return Err(format!("the MCU dump is {} bytes: it must reach {FLASH_END:#x}", mcu.len()));
+    }
+    let off = (APP_BASE - MCU_BASE) as usize; // the dump's offset of APP_BASE: never below it
+    let tail = 0x2_0000usize;
+    if app.len() < tail || off + app.len() > need || mcu[off + app.len() - tail..off + app.len()] != app[app.len() - tail..] {
+        return Err("the backup's stock app doesn't match this stock file (another version?)".into());
+    }
+    let mut end = need;
+    while end > off + app.len() && mcu[end - 1] == 0xFF {
+        end -= 1;
+    }
+    let extra = &mcu[off + app.len()..end];
+    let mut img = app.clone();
+    img.extend_from_slice(extra);
+    debug_assert!(APP_BASE as usize + img.len() <= FLASH_END as usize);
+    let at = |o: usize| MCU_BASE as usize + o;
+    let notes = vec![
+        format!("stock app {APP_BASE:#010x}-{:#010x} ({} bytes, from the stock file)", APP_BASE as usize + app.len() - 1, app.len()),
+        format!("from the backup {:#010x}-{:#010x} ({} bytes: the icons)", at(off + app.len()), at(end) - 1, extra.len()),
+        format!("bootloader {MCU_BASE:#010x}-{:#010x}: not in the file", APP_BASE - 1),
+    ];
+    Ok((img, notes))
+}
+
+/// [`stock_image`] packed as a `.binX` (`rm08.py stock-image`'s file): padded with at least 1 KB of 0xFF to whole
+/// packets and encoded. Not [`pack`]: stock's vectors aren't Ferrite's, so only [`problems`] holds for it.
+pub fn stock_binx(stock: &[u8], mcu: &[u8]) -> Result<(Vec<u8>, Vec<String>), String> {
+    let (img, notes) = stock_image(stock, mcu)?;
+    Ok((crypt(&pad(&img)), notes))
 }
 
 #[cfg(test)]
@@ -258,6 +320,37 @@ mod tests {
         assert_eq!(p.len(), 2);
         assert_eq!(p[1][..4], [1, 1, 1, 1]);
         assert!(p[1][4..].iter().all(|&b| b == 0));
+    }
+
+    /// BACKUP-16.2 (`rm08.py stock-image`): stock's app from its file and, after it, the icons from the MCU dump;
+    /// never a byte below APP_BASE; refused for a dump of another stock, a short dump, a file that isn't the RM-08's.
+    #[test]
+    fn stock_with_icons() {
+        let app = test_image(0x3_0000); // stock's app: a vector table and tags, 192 KB
+        let stock = crypt(&pad(&app));
+        let mut mcu = vec![0xFFu8; (FLASH_END - MCU_BASE) as usize];
+        mcu[..0x4000].fill(0xB0); // the bootloader
+        let off = (APP_BASE - MCU_BASE) as usize;
+        mcu[off..off + app.len()].copy_from_slice(&app);
+        mcu[off..off + 0x8000].fill(0x5E); // the reader over the app's start
+        let icons = (0x0808_0000 - MCU_BASE) as usize;
+        mcu[icons..icons + 1000].fill(0x42);
+        let (img, notes) = stock_image(&stock, &mcu).unwrap();
+        assert_eq!(img[..app.len()], app[..], "the app from the file, not the dump's reader");
+        assert_eq!(img.len(), icons + 1000 - off, "to the icons' last byte");
+        assert_eq!(img[icons - off..], [0x42; 1000]);
+        assert_eq!(notes.len(), 3);
+        let (bx, _) = stock_binx(&stock, &mcu).unwrap();
+        assert_eq!(bx.len() % PACKET, 0);
+        assert_eq!(crypt(&bx)[..img.len()], img[..]);
+        assert!(problems(&bx).is_empty());
+        let mut other = mcu.clone();
+        other[off + app.len() - 10] ^= 1;
+        assert!(stock_image(&stock, &other).unwrap_err().contains("doesn't match"));
+        assert!(stock_image(&stock, &mcu[..0x8_0000]).unwrap_err().contains("must reach"));
+        let mut rt = app.clone();
+        rt[0x3E0..0x3EC].copy_from_slice(b"RT-950      ");
+        assert!(stock_image(&crypt(&pad(&rt)), &mcu).unwrap_err().contains("isn't an RM-08 image"));
     }
 
     /// The stock V0.14 file decodes to the known image, where those files are (never in the repository).

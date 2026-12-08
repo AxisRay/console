@@ -69,6 +69,7 @@ pub mod plan;
 pub mod presets;
 pub mod radioside;
 pub mod records;
+pub mod rm08install;
 pub mod rm08stock;
 pub mod satmap;
 pub mod sats;

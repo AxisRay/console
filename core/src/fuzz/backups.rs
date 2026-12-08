@@ -447,17 +447,21 @@ fn ffw_files() {
     use crate::ffw::{read_with, unzip, write_plan, zip};
     const GOOD: &[u8] = include_bytes!("../../tests/fixtures/ffw/good.ffw");
     const PUB: &str = include_str!("../../tests/fixtures/ffw/test.pub");
-    let key = PUB.lines().nth(1).unwrap();
-    let entries = unzip(GOOD).unwrap();
+    // format 2 (UPD-32): Ferrite's packer's own file, both radios and language packs
+    const V2: &[u8] = include_bytes!("../../tests/fixtures/ffw/v2.ffw");
+    const V2PUB: &str = include_str!("../../tests/fixtures/ffw/v2.pub");
+    let files = [(GOOD, PUB.lines().nth(1).unwrap()), (V2, V2PUB.lines().nth(1).unwrap())];
+    let fonts = ferrite_core::layout::BOOT_FONTS;
     timed("ffw_files", || {
         for seed in seeds(1500) {
             let mut rng = Rng::new(seed);
+            let (base, key) = files[rng.below(2)];
             let file = if rng.chance(40) {
-                let mut g = GOOD.to_vec();
+                let mut g = base.to_vec();
                 mutate(&mut rng, &mut g);
                 g
             } else {
-                let mut e = entries.clone();
+                let mut e = unzip(base).unwrap();
                 e.retain(|x| x.0 != "manifest.minisig" || rng.chance(20));
                 let m = String::from_utf8_lossy(&e[0].1).into_owned();
                 e[0].1 = super::backups::json_mutant(&mut rng, &m).into_bytes();
@@ -467,9 +471,14 @@ fn ffw_files() {
             guard("ffw_files", seed, &file, || {
                 for dev in [false, true] {
                     if let Ok(f) = read_with(key, &file, dev) {
-                        let steps = write_plan(&f.parts).expect("a file that reads plans");
-                        for s in steps.iter().filter(|s| s.kind != "stamp" && s.kind != "part") {
-                            assert!(!forbidden(s.addr, s.len.max(1)), "{s:?}");
+                        for model in f.model_slugs() {
+                            let p = f.plan(model, None, None).expect("a file that reads plans for its radios");
+                            let steps = write_plan(&p.parts, p.layout).expect("a plan that reads writes");
+                            for s in steps.iter().filter(|s| s.kind != "stamp" && s.kind != "part") {
+                                assert!(!forbidden(s.addr, s.len.max(1)), "{s:?}");
+                                let end = s.addr as u64 + s.len.max(1) as u64;
+                                assert!(!((s.addr as u64) < fonts.end as u64 && end > fonts.start as u64), "the boot fonts: {s:?}");
+                            }
                         }
                     }
                 }
