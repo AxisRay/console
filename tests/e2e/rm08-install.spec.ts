@@ -125,8 +125,11 @@ test("rm08: backup, install (English built in), update, back to stock", async ({
   await page.evaluate(() => (location.hash = "#/firmware"));
   const up = page.getByRole("region", { name: "Ferrite update file" });
   await chooseFfw(page, up);
+  // The supply: Ferrite's volts when it has reported them, else the owner's tick (the box goes once the volts come:
+  // under load that was between the count and the click, and the click waited out the test)
   const supply = page.getByRole("region", { name: "RM-08 update" }).getByLabel("The supply gives 13.8 V");
-  if (await supply.count()) await supply.check();
+  if (await supply.count()) await supply.check({ timeout: 5_000 }).catch(() => {});
+  await expect(up.getByRole("button", { name: /^Update to Ferrite/ })).toBeEnabled();
   await shots(page, info, "rm08-update-ready");
   await up.getByRole("button", { name: /^Update to Ferrite/ }).click();
   await expect(up.locator('[data-k="rm08-updated"]')).toBeVisible({ timeout: 120_000 });
