@@ -161,6 +161,17 @@ class Radio {
     return `Writing to the ${m.name} isn't supported yet: Ferrite on it doesn't write the radio's memory. Reading, editing and saving to a file work.`;
   }
 
+  /** Current Bluetooth UART rate (115200 unlocked, 9600 fallback, 0 if not Bluetooth). */
+  get bleBaud(): number {
+    return this.bleRate;
+  }
+
+  /** Clears any 9600 step-down sticky flag so subsequent Bluetooth reconnects negotiate 115200 again. */
+  clearBleSlow() {
+    this.bleSlowNext = false;
+    this.losses.reset();
+  }
+
   /** Decision 385: the radio speaks another link protocol: why, and which side needs the update; null otherwise. */
   get mismatch(): Mismatch | null {
     if (this.phase !== "outdated" || !this.hello) return null;
@@ -339,7 +350,7 @@ class Radio {
   beforeTake: (() => void)[] = [];
 
   takeForUpdate(): { t: Transport; link: Link } | null {
-    if ((this.phase !== "connected" && this.phase !== "outdated") || !this.link || !this.t || this.kind !== "cable") return null;
+    if ((this.phase !== "connected" && this.phase !== "outdated") || !this.link || !this.t || (this.kind !== "cable" && this.kind !== "bluetooth")) return null;
     for (const f of this.beforeTake) f();
     const gen = ++this.generation; // the poll loop stops
     this.wake?.();
@@ -349,7 +360,8 @@ class Radio {
     this.ui = null;
     const t = this.t;
     t.onClose = (why) => {
-      if (gen === this.generation) this.drop(why);
+      // A Bluetooth update owns its reconnects, including the expected disconnect when the MCU restarts.
+      if (gen === this.generation && t.kind !== "bluetooth") this.drop(why);
     };
     return { t, link: this.link };
   }
@@ -383,19 +395,19 @@ class Radio {
     return this.phase === "updating" && this.t === t;
   }
 
-  /** The update is done: the same cable, connected again as usual (HELLO, INFO, the faster rate). */
-  async handBack(t: Transport) {
-    if (this.phase !== "updating" || this.t !== t) return;
-    this.link?.close();
+  /** The update is done: the cable (or a reopened Bluetooth transport), connected again as usual (HELLO, INFO, the faster rate). */
+  async handBack(t: Transport, opened?: { link: Link; hello: Hello }) {
+    if (this.phase !== "updating" || (this.t !== t && t.kind !== "bluetooth")) return;
+    if (this.link !== opened?.link) this.link?.close();
     this.link = null;
     this.phase = "idle";
-    await this.connectWith(async () => t);
+    await this.connectWith(async () => t, false, opened);
     // The radio not answering yet after its update (still starting): keep trying by itself.
     if (this.phase === "idle" && this.reopen) this.lost(this.error || "The radio didn't answer after the update.");
   }
 
   /** `quiet`: a reconnect's try: a failure leaves no error behind (the next try comes). */
-  private async connectWith(open: () => Promise<Transport>, quiet = false) {
+  private async connectWith(open: () => Promise<Transport>, quiet = false, opened?: { link: Link; hello: Hello }) {
     debugLog(`connect: phase ${this.phase}${quiet ? " (quiet)" : ""}`);
     if (this.phase !== "idle") return;
     this.leaving = false;
@@ -424,7 +436,7 @@ class Radio {
         await useCoreFor(RM08);
         this.model = modelById(RM08);
       }
-      const link = new Link(t); // decision 408: no compression on the cable (Link's own default)
+      const link = opened?.link ?? new Link(t); // decision 408: no compression on the cable (Link's own default)
       link.onLoss = () => this.loss(gen);
       link.onRate = (rate) => {
         this.baud = rate;
@@ -434,10 +446,10 @@ class Radio {
       t.onClose = (why) => {
         if (gen === this.generation) this.drop(why);
       };
-      await link.open();
       let hello;
       try {
-        hello = await link.hello();
+        if (!opened) await link.open();
+        hello = opened?.hello ?? await link.hello();
       } catch (e) {
         // ferrite#421: a cable radio that never answers HELLO may still take the bootloader: Install's backup
         // reaches it, finds Ferrite, and offers Update from there.

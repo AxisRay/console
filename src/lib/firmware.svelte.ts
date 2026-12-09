@@ -4,17 +4,30 @@
 // The frames come from the Rust core (core/src/firmware.rs), only from a file its checks passed: the bootloader
 // only ever gets the image's own blocks.
 import { debugLog } from "./debuglog";
+import { abortBtOta, authorizeBtParts, BtOtaTransferError, reconnectBle, runBtOta, runningImageMatches } from "./btOta";
 import { askRestart, BootPort } from "./bootflash";
+import { WakeLockGuard } from "./wakelock";
+import {
+  clearPendingSpiUpdate,
+  fpToHex,
+  loadPendingSpiUpdate,
+  saveOtaBaseImage,
+  savePendingSpiUpdate,
+  type PendingSpiUpdate,
+} from "./otaBaseCache";
 import {
   FfwFile,
   FirmwareUpdate,
   P,
   RT950,
   type FfwSummary,
+  type Hello,
   bootProbe,
   bootResultText,
   firmwareCheck,
   loadCore,
+  otaBaseFp,
+  otaUnpackBtf,
   sha256Hex,
   statusText,
   type BootStep,
@@ -24,6 +37,7 @@ import { Link, TimeoutError } from "./link";
 import { radio } from "./radio.svelte";
 import { signatureOf, signatureProblem, splitPicked, type Signed } from "./signature";
 import { sleep, type Transport } from "./transport/types";
+import { provider } from "./transport";
 import { appFetch } from "./appfetch";
 import { feed } from "./updates.svelte";
 import { feedNotes, type ReleaseNote } from "./notes";
@@ -33,7 +47,6 @@ import { devOpts } from "./devopts.svelte";
 import { downgrade, releaseProblem } from "./feed";
 import { flavourProblem, flavoursFor, manifestReleases, mergeReleases, releaseFor, switchLine, type Release, type Releases } from "./flavours";
 import { CONSOLE_VERSION } from "./codeplug.svelte";
-import type { Hello } from "./core";
 
 const CMD_PROBE = 0x42;
 const ACK = 0x06;
@@ -51,7 +64,19 @@ const RESTART_WAIT_MS = 40_000;
 
 /** "migrating": the new firmware stores another layout than the chip's data: Finish the update runs as part of it. */
 /** "parts": the .ffw's SPI parts going in over the raw writes, once the new firmware runs (UPD-21). */
-export type Stage = "pick" | "ready" | "rebooting" | "probing" | "sending" | "restarting" | "migrating" | "parts" | "done" | "failed";
+export type Stage =
+  | "pick"
+  | "ready"
+  | "confirming"
+  | "rebooting"
+  | "probing"
+  | "sending"
+  | "restarting"
+  | "reconnect_bt"
+  | "migrating"
+  | "parts"
+  | "done"
+  | "failed";
 
 export const STAY_IN_BOOTLOADER = "The radio stays in the bootloader: start again (Resume).";
 
@@ -60,6 +85,7 @@ class Abort extends Error {}
 type Firmware_ = { firmware: string; build: string };
 /** The release Update offers, as it names it: its version, where it came from, its flavour (UPD-37). */
 type Expect = { version: string; fromFeed: boolean; flavour: string };
+type OtaTarget = { raw: Uint8Array; uid: string | null; version: string; layout?: number };
 
 class Firmware {
   stage = $state<Stage>("pick");
@@ -90,6 +116,9 @@ class Firmware {
   blocks = $state(0);
   /** A .ffw's contents (its parts written after the MCU flash); null for a bare .btf. */
   ffwSummary = $state<FfwSummary | null>(null);
+  private btTargetUid: string | null = null;
+  /** A pending `.ffw` whose stage-2 SPI parts were not yet confirmed written (survives browser reloads). */
+  pendingSpi = $state<PendingSpiUpdate | null>(null);
   /** The developer option (devopts.svelte.ts): an unsigned .ffw (a local build) is taken (UPD-21). Off: only
    *  Ferrite's signed releases. */
   get devUnsigned() {
@@ -116,6 +145,7 @@ class Firmware {
 
   private bytes: Uint8Array | null = null;
   private ffw: FfwFile | null = null;
+  private ffwRaw: Uint8Array | null = null;
   /** The files last picked, checked again when the developer option changes. */
   private picked: File[] = [];
   private t: Transport | null = null;
@@ -124,7 +154,7 @@ class Firmware {
 
   /** Steps running now: the bar's Disconnect waits. */
   get running() {
-    return ["rebooting", "probing", "sending", "restarting", "migrating", "parts"].includes(this.stage);
+    return ["confirming", "rebooting", "probing", "sending", "restarting", "migrating", "parts"].includes(this.stage);
   }
 
   get pct() {
@@ -260,6 +290,7 @@ class Firmware {
     await loadCore();
     this.ffw?.free();
     this.ffw = null;
+    this.ffwRaw = null;
     this.ffwSummary = null;
     const ffwFile = files.find((f) => /\.ffw$/i.test(f.name));
     if (ffwFile) return this.pickFfw(ffwFile, release);
@@ -314,8 +345,10 @@ class Firmware {
     this.done = 0;
     this.signature = null;
     let f: FfwFile;
+    let rawFfw: Uint8Array;
     try {
-      f = new FfwFile(new Uint8Array(await file.arrayBuffer()), this.devUnsigned && !release, RT950); // UPD-27; UPD-34: the RT-950 Pro's entry
+      rawFfw = new Uint8Array(await file.arrayBuffer());
+      f = new FfwFile(rawFfw, this.devUnsigned && !release, RT950); // UPD-27; UPD-34: the RT-950 Pro's entry
     } catch (e) {
       this.check = null;
       this.bytes = null;
@@ -329,6 +362,7 @@ class Firmware {
     this.checkRelease(summary.version, summary.ui ?? "", c.problems); // the signature verified (FfwFile): now its version and flavour
     this.signature = summary.signed !== null ? { kind: "signed", comment: summary.signed } : { kind: "unsigned" };
     this.ffw = f;
+    this.ffwRaw = rawFfw;
     this.ffwSummary = summary;
     this.check = c;
     this.bytes = c.problems.length ? null : btf;
@@ -358,6 +392,7 @@ class Firmware {
     if (this.running) return;
     this.ffw?.free();
     this.ffw = null;
+    this.ffwRaw = null;
     this.ffwSummary = null;
     this.picked = [];
     this.expect = null;
@@ -382,7 +417,7 @@ class Firmware {
     const hello = radio.hello;
     const got = radio.takeForUpdate();
     if (!got) {
-      this.error = "Connect the radio over the cable first.";
+      this.error = "Connect the radio over the cable or Bluetooth first.";
       return;
     }
     this.before = { firmware: info?.firmware ?? hello?.firmware ?? "?", build: info?.build?.name ?? hello?.build?.name ?? "" };
@@ -391,29 +426,179 @@ class Firmware {
     this.canResume = false;
     this.t = got.t;
     this.trusted = true;
-    this.stage = "rebooting";
-    this.message = "Asking the radio to restart into the bootloader (REBOOT)…";
-    let status: number;
+
+    const wakeLock = new WakeLockGuard();
+    await wakeLock.acquire();
     try {
-      ({ status } = await got.link.ask(P.msg.REBOOT));
+      if (got.t.kind === "bluetooth") {
+        await this.startBluetooth(got.t, got.link);
+        return;
+      }
+      this.stage = "rebooting";
+      this.message = "Asking the radio to restart into the bootloader (REBOOT)…";
+      let status: number;
+      try {
+        ({ status } = await got.link.ask(P.msg.REBOOT));
+      } catch (e) {
+        if (!(e instanceof TimeoutError)) return this.fail(e, false);
+        status = 0; // it may have restarted before its answer got out: the probes tell
+      }
+      if (status === 7) {
+        this.stage = "ready";
+        this.error = "The radio is transmitting: it refused REBOOT (busy). Wait until it stops, then try again.";
+        await radio.handBack(got.t);
+        return;
+      }
+      if (status !== 0) {
+        this.stage = "ready";
+        this.error = `The radio refused REBOOT: ${statusText(status)}.`;
+        await radio.handBack(got.t);
+        return;
+      }
+      got.link.close();
+      await this.flash(true);
+    } finally {
+      await wakeLock.release();
+    }
+  }
+
+  /** Bluetooth OTA stages 2 KiB chunks, reconnects after flashing, then installs the .ffw's SPI parts. */
+  private async startBluetooth(t: Transport, link: Link) {
+    const version = this.ffwSummary?.version ?? this.check?.version ?? "";
+    const hasSpiParts = Boolean(this.ffw && !this.ffw.is_empty());
+    let activeT = t;
+    let activeLink = link;
+    let otaAttempted = false;
+    try {
+      this.stage = "confirming";
+      this.done = 0;
+      const raw = otaUnpackBtf(this.bytes!);
+      if (radio.bleBaud < 115200) {
+        this.message = "Bluetooth is at 9600 baud. Reconnecting at 115200…";
+        radio.clearBleSlow();
+        if (activeT.reopen) {
+          activeLink.close();
+          const next = await reconnectBle(activeT, 1200, 15_000, () => this.held());
+          ({ t: activeT, link: activeLink } = next);
+          this.t = activeT;
+          if (!next.hello.may_go_on) throw new Error("Reconnect Bluetooth and unlock the radio with its PIN first.");
+        }
+        if (await activeLink.bleFast() < 115200) {
+          throw new Error("Bluetooth OTA requires 115200 baud. Reconnect Bluetooth and try again.");
+        }
+      }
+
+      const info = await activeLink.info();
+      const layouts = info.layouts ?? activeLink.layouts;
+      const targetLayout = this.ffwSummary?.layout;
+      if (!layouts || targetLayout === undefined) {
+        throw new Error("Console cannot verify the SPI data layout for this Bluetooth update. Connect with the cable to install it.");
+      }
+      if (layouts.chip !== targetLayout) {
+        // An interrupted resource install in the same layout only needs its SPI parts and stamp.
+        const partsOnly = hasSpiParts && layouts.chip === LAYOUT_MOVING && layouts.firmware === targetLayout
+          && await markFrom(activeLink) === targetLayout;
+        if (!partsOnly) {
+          throw new Error("This update needs to move the radio's SPI data to another layout. Connect with the cable to install it.");
+        }
+      }
+
+      this.btTargetUid = info.uid_text;
+      if (hasSpiParts && this.ffwRaw && !this.btTargetUid) {
+        throw new Error("The radio did not provide the device ID needed to resume SPI resources.");
+      }
+      if (hasSpiParts && this.ffwRaw && this.btTargetUid) {
+        if (!await savePendingSpiUpdate(version, this.fileName, this.ffwRaw, this.btTargetUid)) {
+          throw new Error("Console could not save the SPI recovery record. Use the cable to install this update.");
+        }
+        this.pendingSpi = {
+          key: "current",
+          version,
+          fileName: this.fileName,
+          savedAt: Date.now(),
+          ffwBytes: this.ffwRaw,
+          uid: this.btTargetUid,
+        };
+      }
+      otaAttempted = true;
+      const result = await runBtOta(activeLink, activeT, raw, version, {
+        onConfirming: (msg) => {
+          this.stage = "confirming";
+          this.message = msg;
+        },
+        onProgress: (done, total, msg) => {
+          this.stage = "sending";
+          this.done = done;
+          this.blocks = total;
+          this.message = msg;
+        },
+        held: () => this.held(),
+      }, hasSpiParts);
+
+      this.t = activeT = result.t;
+      result.link.close();
+      radio.clearBleSlow();
+      this.stage = "restarting";
+      if (result.phase === "running-target") {
+        this.message = "Checking the running firmware and SPI resources…";
+        await this.finishAfterReconnect(activeT, undefined, raw);
+        return;
+      }
+      this.message = "Waiting for the radio to restart and verify the running firmware…";
+      let reopened;
+      try {
+        reopened = await reconnectBle(activeT, 20_000, 45_000, () => this.held());
+      } catch (e) {
+        if (e instanceof Abort) throw e;
+        this.stage = "reconnect_bt";
+        this.message = "Click Reconnect Bluetooth to verify the update and finish any SPI resources.";
+        return;
+      }
+      this.t = activeT = reopened.t;
+      activeLink = reopened.link;
+      await this.finishAfterReconnect(activeT, reopened, raw);
     } catch (e) {
-      if (!(e instanceof TimeoutError)) return this.fail(e, false);
-      status = 0; // it may have restarted before its answer got out: the probes tell
+      if (e instanceof BtOtaTransferError) activeT = e.t;
+      else if (otaAttempted && activeLink.isOpen && radio.phase === "updating") await abortBtOta(activeLink);
+      activeLink.close();
+      if (radio.phase === "updating") await radio.handBack(activeT);
+      else await activeT.close().catch(() => {});
+      this.t = null;
+      this.fail(e, false);
     }
-    if (status === 7) {
-      this.stage = "ready";
-      this.error = "The radio is transmitting: it refused REBOOT (busy). Wait until it stops, then try again.";
-      await radio.handBack(got.t);
-      return;
+  }
+
+  /** User-gesture Bluetooth reconnect after MCU OTA reboot to finish `.ffw` SPI parts cleanly. */
+  async reconnectBluetoothAndFinish() {
+    if (this.running || this.stage !== "reconnect_bt") return;
+    this.error = "";
+    this.stage = "restarting";
+    this.message = "Reconnecting over Bluetooth…";
+    const wakeLock = new WakeLockGuard();
+    await wakeLock.acquire();
+    let next: Transport | null = null;
+    try {
+      next = await provider.open("bluetooth");
+      this.t = next;
+      await this.finishAfterReconnect(next);
+    } catch (e) {
+      const msg = (e as Error)?.message ?? String(e);
+      if (radio.phase !== "updating") {
+        await next?.close().catch(() => {});
+        this.t = null;
+        this.fail(e, false);
+        return;
+      }
+      if (/cancel/i.test(msg)) {
+        this.stage = "reconnect_bt";
+        this.message = "Click Reconnect Bluetooth to verify the update and finish any SPI resources.";
+        return;
+      }
+      this.stage = "reconnect_bt";
+      this.error = msg;
+    } finally {
+      await wakeLock.release();
     }
-    if (status !== 0) {
-      this.stage = "ready";
-      this.error = `The radio refused REBOOT: ${statusText(status)}.`;
-      await radio.handBack(got.t);
-      return;
-    }
-    got.link.close();
-    await this.flash(true);
   }
 
   /** Install's backup found Ferrite already on the radio (ferrite#421): its reader now runs in Ferrite's place. Install
@@ -528,6 +713,12 @@ class Firmware {
         throw new Error(`${step.block === null ? step.what : `Block ${step.block + 1} of ${this.blocks}`}: ${why}. ${STAY_IN_BOOTLOADER}`);
       }
       this.canResume = false;
+      try {
+        const raw = otaUnpackBtf(this.bytes!);
+        await saveOtaBaseImage(fpToHex(otaBaseFp(raw)), raw, this.ffwSummary?.version ?? this.check?.version ?? "");
+      } catch {
+        /* best-effort base cache for future Bluetooth delta OTA */
+      }
       const secs = Math.round((performance.now() - t0) / 1000);
       this.stage = "restarting";
       this.message = `Sent in ${secs} s. The radio restarts into the new firmware; connecting again…`;
@@ -605,55 +796,177 @@ class Firmware {
         }
       }
     }
-    await radio.handBack(t);
+    await this.finishAfterReconnect(t);
+  }
+
+  private async finishAfterReconnect(t: Transport, opened?: { link: Link; hello: Hello }, raw?: Uint8Array) {
+    await radio.handBack(t, opened);
     if (radio.phase === "outdated") throw new Error(`The radio restarted, but ${radio.mismatch?.text ?? "it speaks another link protocol."}`);
+    if (radio.phase === "pin") throw new Error("Unlock the radio with its PIN before finishing the update.");
     if (radio.phase !== "connected") throw new Error(radio.error || "Connecting again failed.");
+    const version = this.ffwSummary?.version ?? this.check?.version ?? "";
+    const target = t.kind === "bluetooth" ? {
+      raw: raw ?? otaUnpackBtf(this.bytes!),
+      uid: this.btTargetUid,
+      version,
+      layout: this.ffw && !this.ffw.is_empty() ? this.ffwSummary?.layout : undefined,
+    } : undefined;
+    await this.finishConnected(this.ffw, version, target);
+  }
+
+  private checkRunningVersion(version: string) {
+    const running = radio.info?.firmware ?? radio.hello?.firmware ?? "";
+    const normalize = (v: string) => v.replace(/^v/i, "").trim();
+    if (version && normalize(running) !== normalize(version)) {
+      throw new Error(`The radio reports ${running || "an unknown version"} instead of ${version}. Check the MCU update before writing SPI resources.`);
+    }
+  }
+
+  private async validateBluetoothTarget({ raw, uid, version, layout }: OtaTarget) {
+    const link = radio.connectedLink;
+    if (!link || (uid && radio.info?.uid_text !== uid)) {
+      throw new Error("Connect the same radio that started this firmware update.");
+    }
+    this.checkRunningVersion(version);
+    if (layout !== undefined && radio.hello?.layouts?.firmware !== layout) {
+      throw new Error("The radio's firmware layout does not match the update file.");
+    }
+    const matches = await runningImageMatches(link, raw, () => {
+      if (radio.connectedLink !== link) throw new Abort("The radio disconnected while verifying its firmware.");
+    });
+    // Older target firmware can still finish a version-changing, MCU-only update.
+    const changedVersion = version && this.before?.firmware && this.before.firmware.replace(/^v/i, "") !== version.replace(/^v/i, "");
+    if (matches !== true && (matches !== null || layout !== undefined || !changedVersion)) {
+      throw new Error("Could not verify the target MCU image. Install the full update over the cable to finish.");
+    }
+    return link;
+  }
+
+  private async finishConnected(ffw: FfwFile | null, version: string, target?: OtaTarget) {
+    let verified = target ? await this.validateBluetoothTarget(target) : null;
     const l = radio.hello?.layouts;
-    // An earlier update's SPI parts cut before their stamp leave the radio "half moved" (255) with nothing moved: the
-    // mark says it began from this layout. Then the parts below finish it (their stamp clears the mark); no data move.
-    const partsOnly =
-      !!l && l.chip === LAYOUT_MOVING && !!radio.connectedLink && (await markFrom(radio.connectedLink).catch(() => null)) === l.firmware;
-    if (partsOnly) debugLog("update: the radio says 255, but its mark began from this layout: only the SPI parts were cut; writing them finishes it");
-    if (partsOnly && (!this.ffw || this.ffw.is_empty()))
+    const link = radio.connectedLink;
+    // A matching migration mark means only the SPI parts were interrupted, so the stamp still needs writing.
+    const partsOnly = !!l && l.chip === LAYOUT_MOVING && !!link && (await markFrom(link).catch(() => null)) === l.firmware;
+    if (partsOnly && (!ffw || ffw.is_empty())) {
       throw new Error("The radio's last update stopped while writing its SPI parts: install the full update file (.ffw), whose parts finish it.");
+    }
     if (l && l.firmware !== l.chip && !partsOnly) {
-      // UPD-16, LINK-62: the new firmware stores another layout: the data moves now, as part of the update.
+      if (radio.kind === "bluetooth") {
+        throw new Error("The radio still needs to move its SPI data to the new layout. Connect with the cable and choose Finish the update.");
+      }
       this.stage = "migrating";
       this.message = `The new firmware keeps its data in layout ${l.firmware}: moving yours from layout ${l.chip}…`;
       await migrate.start();
       if (migrate.stage !== "done") {
-        throw new Error(
-          `Finishing the update: ${migrate.error} The firmware is updated and your data waits safely (the radio shows "Finish the update"): press Finish the update to try again.`,
-        );
+        throw new Error(`Finishing the update: ${migrate.error} The firmware is updated and your data waits safely. Press Finish the update to try again.`);
       }
-      this.message = "";
+      if (target) verified = await this.validateBluetoothTarget(target);
     }
-    if (this.ffw && !this.ffw.is_empty()) await this.parts(this.ffw);
+    if (ffw && !ffw.is_empty()) {
+      if (verified && radio.connectedLink !== verified) {
+        throw new Abort("The radio disconnected after its firmware was verified.");
+      }
+      await this.parts(ffw, version, partsOnly);
+      if (target?.uid && this.pendingSpi?.uid === target.uid) await this.dismissPendingSpi();
+    }
     this.after = { firmware: radio.info?.firmware ?? radio.hello?.firmware ?? "?", build: radio.info?.build?.name ?? "" };
     this.t = null;
     this.stage = "done";
     this.message = "";
   }
 
+  /** Loads any pending stage-2 SPI update saved before a browser reload or disconnect. */
+  async loadPendingSpi() {
+    this.pendingSpi = await loadPendingSpiUpdate();
+  }
+
+  /** Dismisses and clears any saved pending stage-2 SPI update. */
+  async dismissPendingSpi() {
+    await clearPendingSpiUpdate();
+    this.pendingSpi = null;
+  }
+
+  /** Resumes only stage-2 SPI parts from the saved `.ffw` without re-flashing MCU firmware. */
+  async finishPendingSpi() {
+    if (this.running || !this.pendingSpi) return;
+    const pending = this.pendingSpi;
+    this.stage = "restarting";
+    this.message = "Verifying the radio and firmware before writing SPI resources…";
+    const wakeLock = new WakeLockGuard();
+    await wakeLock.acquire();
+    let ffw: FfwFile | null = null;
+    try {
+      this.error = "";
+      this.after = null;
+      this.canResume = false;
+      if (!pending.uid) throw new Error("This saved update has no radio ID. Start again with the same update file.");
+      ffw = new FfwFile(pending.ffwBytes, true, RT950); // Already checked when the update file was picked.
+      if (ffw.is_empty()) {
+        await this.dismissPendingSpi();
+        this.stage = "ready";
+        this.message = "";
+        return;
+      }
+      const summary = JSON.parse(ffw.summary()) as FfwSummary;
+      await this.finishConnected(ffw, summary.version, {
+        raw: otaUnpackBtf(ffw.btf()),
+        uid: pending.uid,
+        version: summary.version,
+        layout: summary.layout,
+      });
+    } catch (e) {
+      this.fail(e, false);
+    } finally {
+      ffw?.free();
+      await wakeLock.release();
+    }
+  }
+
   /** UPD-21: the .ffw's SPI parts over the cable's raw writes, then the radio restarts with them. A failure here
    *  leaves the new firmware running with its fallbacks (short messages, the plain terminal, no logo). */
-  private async parts(ffw: FfwFile) {
+  private async parts(ffw: FfwFile, version: string, forceStamp: boolean) {
     this.stage = "parts";
     this.message = "Writing the update's SPI parts (text, logo, terminal pages)…";
     const got = radio.takeForUpdate();
     if (!got) throw new Error("The radio isn't connected: its SPI parts weren't written. Connect it and install the same file again.");
+    let activeT = got.t;
     try {
-      await writeParts(got.t, got.link, ffw, (m, d, n) => {
-        this.message = m;
-        this.partsDone = d;
-        this.partsTotal = n;
-      }, () => {
-        if (!radio.holds(got.t)) throw new Abort("The cable went away (unplugged or disconnected) while the SPI parts were written: install the same file again.");
-      });
+      if (got.t.kind === "bluetooth") {
+        await authorizeBtParts(got.link, version, {
+          onConfirming: (m) => {
+            this.stage = "confirming";
+            this.message = m;
+          },
+          onProgress: (_d, _t, m) => {
+            this.stage = "parts";
+            this.message = m;
+          },
+          held: () => {
+            if (!radio.holds(got.t)) throw new Abort("Bluetooth disconnected while authorizing SPI parts.");
+          },
+        });
+        this.stage = "parts";
+      }
+      activeT = await writeParts(
+        got.t,
+        got.link,
+        ffw,
+        (m, d, n) => {
+          this.message = m;
+          this.partsDone = d;
+          this.partsTotal = n;
+        },
+        () => {
+          if (radio.phase !== "updating") throw new Abort("The connection went away while the SPI parts were written: install the same file again.");
+        },
+        { forceStamp },
+      );
     } catch (e) {
+      if (got.t.kind === "bluetooth" && got.link.isOpen) await abortBtOta(got.link);
       throw new Error(`The firmware is updated, but its SPI parts didn't go in (${(e as Error).message}). It runs with short messages until they do: install the same file again.`);
     } finally {
-      await radio.handBack(got.t);
+      await radio.handBack(activeT);
     }
     if (radio.phase !== "connected") throw new Error(radio.error || "Connecting again failed after the SPI parts.");
   }

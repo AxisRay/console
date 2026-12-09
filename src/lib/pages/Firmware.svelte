@@ -39,9 +39,9 @@
     if (files.length) await firmware.pick(files);
   }
 
-  // An update under way (or stuck in the bootloader) always shows in the wizard.
+  // An update under way (or waiting to reconnect / stuck in the bootloader) always shows in the wizard.
   $effect(() => {
-    if (firmware.running || (firmware.stage === "failed" && holding)) wizard = true;
+    if (firmware.running || firmware.stage === "reconnect_bt" || (firmware.stage === "failed" && holding)) wizard = true;
   });
   const bare = (v: string) => v.trim().replace(/^v/i, "");
   const mine = $derived(radio.info?.firmware ?? radio.hello?.firmware ?? "");
@@ -82,6 +82,7 @@
   const down = $derived(firmware.downgrade);
 
   void firmware.loadBundled();
+  void firmware.loadPendingSpi();
   // UPD-30 (Alex, Nov 27, 2026): firmware updates only from the latest Console, so a radio never runs a Ferrite newer
   // than the Console that talks to it. A newer Console out (the desktop updater's or the feed's word): Update waits.
   // Offline or the feed unread: nothing known, nothing held. A failed update's recovery is never held.
@@ -160,6 +161,16 @@
     {#if firmware.needsConsole && !consoleFirst}<!-- UPD-30's "Update Console first" says it when it is up -->
       <p class="sub" data-k="needs-console">Ferrite {firmware.needsConsole} is out; it needs a newer Console. <a href={CONSOLE_DOWNLOADS} target="_blank" rel="noopener">Get it</a>.</p>
     {/if}
+    {#if radio.phase === "connected" && firmware.pendingSpi && !firmware.running && (!firmware.pendingSpi.uid || radio.info?.uid_text === firmware.pendingSpi.uid)}
+      <div class="power" role="alert" data-k="pending-spi">
+        <strong>Finish SPI resources for {firmware.pendingSpi.version || firmware.pendingSpi.fileName}</strong>
+        <p>A previous Bluetooth update may have finished flashing the radio firmware, but its SPI resources (text, logo, terminal pages) were not confirmed written yet. Continue stage 2 directly without re-sending the firmware.</p>
+        <div class="row">
+          <button class="btn primary" onclick={() => { wizard = true; void firmware.finishPendingSpi(); }}>Finish SPI resources</button>
+          <button class="btn" onclick={() => void firmware.dismissPendingSpi()}>Dismiss</button>
+        </div>
+      </div>
+    {/if}
     {#if needsPowerCycle}
       <div class="power" role="alert" data-k="power-cycle">
         <strong>Turn the radio off and on before updating.</strong>
@@ -188,7 +199,7 @@
     {#if down}
       <p class={"refuse" in down ? "err" : "note"} role="alert" data-k="downgrade">{"refuse" in down ? down.refuse : down.note}</p>
     {/if}
-    <p class="sub hint">Channels and settings stay. Over the cable only. A radio still on its stock firmware: use the <a href="#/install">Install</a> tab.</p>
+    <p class="sub hint">Channels and settings stay. Over the cable or Bluetooth (requires physical confirmation on the radio and ≥ 30% battery). A radio still on its stock firmware: use the <a href="#/install">Install</a> tab.</p>
   </section>
 
   <ReleaseNotes notes={firmware.notes} running={connected ? mine : ""} offered={latest} byHand={chosen} />

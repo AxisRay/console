@@ -11,7 +11,7 @@
   import { firmware } from "../firmware.svelte";
   import { migrate } from "../migrate.svelte";
   import MigrateProgress from "./MigrateProgress.svelte";
-  import { Eta, etaText } from "../eta";
+  import { elapsedText, Eta, etaText } from "../eta";
   import { radio } from "../radio.svelte";
   import { signatureText } from "../signature";
   import { batteryAllows, powerCheck } from "../batteryGuard";
@@ -22,8 +22,11 @@
 
   const check = $derived(firmware.check);
   const ok = $derived(!!check && check.problems.length === 0);
-  const onCable = $derived((radio.phase === "connected" || radio.phase === "outdated") && radio.kind === "cable");
-  const step = $derived(firmware.stage === "done" ? 3 : firmware.running || firmware.stage === "failed" ? 2 : 1);
+  const canUpdate = $derived((radio.phase === "connected" || radio.phase === "outdated") && (radio.kind === "cable" || radio.kind === "bluetooth"));
+  const overBt = $derived(radio.kind === "bluetooth");
+  const step = $derived(
+    firmware.stage === "done" ? 3 : firmware.running || firmware.stage === "failed" || firmware.stage === "reconnect_bt" ? 2 : 1,
+  );
   const busy = $derived(firmware.running || radio.phase === "updating");
 
   // UPD-29 (decision 477): the battery, read when the wizard opens and again on asking; below 50% a warning to
@@ -37,14 +40,14 @@
     reading = false;
   }
   $effect(() => {
-    if (onCable && step === 1) void readBattery();
+    if (canUpdate && step === 1) void readBattery();
   });
   const battery = $derived(powerCheck(radio.model?.supply, power, "updating"));
   const charged = $derived(batteryAllows(battery, goOn));
 
   // UPD-37: the flavour in the summary once either side isn't the standard one: named once in front when it stays
   // ("Ferrite XL 0.9.15 → 0.9.16"), on each side for a switch
-  const versions = $derived(versionsLine(firmware.radioFlavour, firmware.target, radio.info?.firmware ?? radio.hello?.firmware ?? "?", firmware.check?.version ?? "?"));
+  const versions = $derived(versionsLine(firmware.radioFlavour, firmware.target, radio.info?.firmware ?? radio.hello?.firmware ?? "?", firmware.ffwSummary?.version ?? firmware.check?.version ?? "?"));
   // Open with nothing chosen: the bundled release (of the flavour offered: the radio's, or the one picked).
   $effect(() => {
     if (!firmware.check && firmware.bundled && !firmware.running) void firmware.useBundled();
@@ -60,9 +63,21 @@
   function keydown(e: KeyboardEvent) {
     if (e.key === "Escape") close();
   }
-  /** Seconds left beside the percentage. */
+  /** Seconds left and elapsed beside the percentage. */
   const eta = new Eta();
-  const left = $derived(eta.left(firmware.done, firmware.blocks));
+  let tickNow = $state(performance.now());
+  $effect(() => {
+    if (firmware.stage !== "sending") {
+      eta.reset();
+      return;
+    }
+    eta.reset();
+    tickNow = performance.now();
+    const id = setInterval(() => (tickNow = performance.now()), 1000);
+    return () => clearInterval(id);
+  });
+  const left = $derived(firmware.stage === "sending" ? eta.left(firmware.done, firmware.blocks, tickNow) : null);
+  const spent = $derived(firmware.stage === "sending" && firmware.done > 0 ? eta.elapsed(tickNow) : null);
 </script>
 
 <svelte:window onkeydown={keydown} />
@@ -95,7 +110,12 @@
         {#if ok}
           <ul class="notes">
             <li>Your channels and settings stay. Calibration is never touched.</li>
-            <li>About {Math.max(30, Math.ceil(check.blocks / 8))} s. Keep the cable in and don't transmit.</li>
+            {#if overBt}
+              <li>Bluetooth OTA: delta/compressed 2 KB chunks with resume. You will press MENU on the radio to confirm before it starts.</li>
+              <li>Keep this screen awake and the radio nearby until it finishes. The radio mutes RX and blocks TX during transfer.</li>
+            {:else}
+              <li>About {Math.max(30, Math.ceil(check.blocks / 8))} s. Keep the cable in and don't transmit.</li>
+            {/if}
             <li>A firmware that stores your data in a new layout gets it moved as part of the update: Console backs it up first.</li>
             {#if firmware.ffwSummary?.parts.length}
               <li>Then its SPI parts ({firmware.ffwSummary.parts.map((p) => p.file.replace(/^spi\//, "")).join(", ")}) go in, and the radio restarts once more.</li>
@@ -112,10 +132,10 @@
         <p class="sub">Getting the release ready…</p>
       {/if}
       {#if firmware.error}<div class="err" role="alert" aria-label="Update error">{firmware.error}</div>{/if}
-      {#if !onCable}
-        <p class="warn">{radio.phase === "connected" || radio.phase === "outdated" ? "Updates need the cable: disconnect, then connect with the cable." : "Connect the radio with the cable first."}</p>
+      {#if !canUpdate}
+        <p class="warn">{radio.phase === "connected" || radio.phase === "outdated" ? "Updates need the cable or Bluetooth: disconnect from the demo radio first." : "Connect the radio with the cable or Bluetooth first."}</p>
       {/if}
-      {#if onCable && !reading && battery.level !== "ok"}
+      {#if canUpdate && !reading && battery.level !== "ok"}
         <div class={battery.level === "refuse" ? "err" : "warn"} role="alert" data-k="battery">
           <p>{battery.text}</p>
           {#if battery.level === "warn"}
@@ -126,20 +146,20 @@
       {/if}
       <div class="row">
         <button class="btn" onclick={close}>Cancel</button>
-        <button class="btn primary" disabled={!ok || !onCable || reading || !charged || !!appUpdate.version} onclick={() => firmware.start()}>Update</button>
+        <button class="btn primary" disabled={!ok || !canUpdate || reading || !charged || !!appUpdate.version} onclick={() => firmware.start()}>Update</button>
       </div>
     {:else if step === 2}
       <p class="msg" aria-live="polite">{firmware.message || "Starting…"}</p>
       {#if firmware.stage === "sending"}
         <progress max={firmware.blocks} value={firmware.done} aria-label="Sent"></progress>
-        <p class="sub">{firmware.pct}%{etaText(left)}</p>
+        <p class="sub">{firmware.pct}%{elapsedText(spent)}{etaText(left)}</p>
       {:else if firmware.stage === "migrating"}
         <MigrateProgress />
       {:else if firmware.stage === "parts"}
         <progress max={firmware.partsTotal} value={firmware.partsDone} aria-label="SPI parts"></progress>
       {/if}
       {#if firmware.running}
-        <p class="warn">Keep the cable in until this says done.</p>
+        <p class="warn">{overBt ? "Keep Bluetooth nearby and this screen awake until this says done." : "Keep the cable in until this says done."}</p>
         {#if videoOk && !videoSkipped && videos.playable && videos.update}
           <figure class="feature" data-k="update-video">
             <video src={videos.mp4(videos.update)} poster={videos.poster(videos.update)} autoplay muted loop playsinline controls onerror={() => (videoOk = false)} aria-label="While you wait: a Ferrite feature"></video>
@@ -148,6 +168,12 @@
         {/if}
       {/if}
       {#if firmware.error}<div class="err" role="alert" aria-label="Update error">{firmware.error}</div>{/if}
+      {#if firmware.stage === "reconnect_bt"}
+        <div class="row">
+          <button class="btn" onclick={async () => { await firmware.release(); onclose(); }}>Close</button>
+          <button class="btn primary" onclick={() => firmware.reconnectBluetoothAndFinish()}>Reconnect Bluetooth</button>
+        </div>
+      {/if}
       {#if firmware.stage === "failed" && !firmware.running}
         {#if radio.phase === "updating"}
           <p class="sub">The radio is waiting in its bootloader (a blank screen). It's safe: send the image again.</p>
