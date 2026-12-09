@@ -216,12 +216,13 @@ pub struct BleLink {
 }
 
 impl BleLink {
-    /// Writes to FFE1 in 20-byte pieces, 25 ms apart.
-    pub async fn write(&self, bytes: &[u8]) -> Result<(), String> {
+    /// Writes to FFE1 in 20-byte pieces, paced for the current link speed.
+    pub async fn write(&self, bytes: &[u8], pace_ms: Option<u32>) -> Result<(), String> {
+        let pace = Duration::from_millis(pace_ms.map_or(u64::from(BLE_PACE_MS), |ms| u64::from(ms.max(1))));
         let _held = self.write_lock.lock().await;
         for part in chunks(bytes) {
             self.p.write(&self.ch, part, self.kind).await.map_err(|e| format!("Bluetooth write failed: {e}"))?;
-            tokio::time::sleep(Duration::from_millis(BLE_PACE_MS.into())).await;
+            tokio::time::sleep(pace).await;
         }
         Ok(())
     }

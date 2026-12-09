@@ -2,7 +2,7 @@
 // without response, notify), 20-byte writes 25 ms apart (ferrite_link.py's BlePort; LINK-25). FF31, the module's
 // own control characteristic, takes one write only: the speed unlock (LINK-15.1, approved Oct 14, 2026).
 import { P } from "../core";
-import { sleep, type Transport } from "./types";
+import { bgSleep, sleep, type Transport } from "./types";
 
 const SERVICE = 0xffe0;
 const DATA = 0xffe1;
@@ -16,14 +16,16 @@ type Characteristic = {
   stopNotifications(): Promise<unknown>;
   addEventListener(t: "characteristicvaluechanged", f: (e: Event) => void): void;
 };
+type Service = { getCharacteristic(c: number): Promise<Characteristic> };
 type Device = {
   name?: string;
   gatt: {
     connected: boolean;
-    connect(): Promise<{ getPrimaryService(s: number): Promise<{ getCharacteristic(c: number): Promise<Characteristic> }> }>;
+    connect(): Promise<{ getPrimaryService(s: number): Promise<Service> }>;
     disconnect(): void;
   };
   addEventListener(t: "gattserverdisconnected", f: () => void): void;
+  removeEventListener?(t: "gattserverdisconnected", f: () => void): void;
 };
 type BluetoothLike = { requestDevice(o: { filters: { services: number[] }[] }): Promise<Device> };
 
@@ -37,6 +39,13 @@ export class WebBluetoothTransport implements Transport {
   onClose: (why: string) => void = () => {};
   private queue: Promise<void> = Promise.resolve();
   private closing = false;
+  private onDisc: (() => void) | null = null;
+  private paceMs: number | null = null;
+
+  /** Adjusts per-20B-write pacing (ms); null restores default (`P.timing.ble_pace_ms`, 25 ms for 9600 baud). */
+  setBlePace(ms: number) {
+    this.paceMs = Math.max(1, Math.round(ms));
+  }
 
   private constructor(
     private device: Device,
@@ -71,27 +80,57 @@ export class WebBluetoothTransport implements Transport {
 
   /** The same radio again (reconnecting): the device this page was given, if it's in range. */
   reopen(): Promise<WebBluetoothTransport> {
-    return WebBluetoothTransport.fromDevice(this.device);
+    return WebBluetoothTransport.fromDevice(this.device, 25_000);
   }
 
-  private static async fromDevice(device: Device): Promise<WebBluetoothTransport> {
-    const server = await Promise.race([
-      device.gatt.connect(),
-      sleep(15_000).then(() => {
-        throw new Error("The radio didn't answer the Bluetooth connection.");
-      }),
-    ]);
-    const service = await server.getPrimaryService(SERVICE);
-    const ch = await service.getCharacteristic(DATA);
-    const t = new WebBluetoothTransport(device, ch, service);
+  private static async fromDevice(device: Device, connectTimeoutMs = 15_000): Promise<WebBluetoothTransport> {
+    let service: Service | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const server = await Promise.race([
+        device.gatt.connect().finally(() => {
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            timer = null;
+            // Cancel any pending CoreBluetooth connection attempt so subsequent reopen() calls don't pile up.
+            try {
+              device.gatt.disconnect();
+            } catch {
+              /* ignore */
+            }
+            reject(new Error("The radio didn't answer the Bluetooth connection."));
+          }, connectTimeoutMs);
+        }),
+      ]);
+      try {
+        service = await server.getPrimaryService(SERVICE);
+        break;
+      } catch (e) {
+        if (attempt === 0 && e instanceof Error && /disconnected/i.test(e.message)) {
+          await sleep(400);
+          continue;
+        }
+        throw e;
+      }
+    }
+    const ch = await service!.getCharacteristic(DATA);
+    const t = new WebBluetoothTransport(device, ch, service!);
     t.label = `Bluetooth: ${device.name || "radio"}`;
     ch.addEventListener("characteristicvaluechanged", (e) => {
       const v = (e.target as unknown as Characteristic).value;
       if (v) t.onData(new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice());
     });
-    device.addEventListener("gattserverdisconnected", () => {
-      if (!t.closing) t.onClose("Bluetooth disconnected (out of range, or the radio's Bluetooth went off).");
-    });
+    t.onDisc = () => {
+      if (!t.closing && !device.gatt.connected) {
+        t.onClose("Bluetooth disconnected (out of range, or the radio's Bluetooth went off).");
+      }
+    };
+    device.addEventListener("gattserverdisconnected", t.onDisc);
     await ch.startNotifications();
     return t;
   }
@@ -101,10 +140,11 @@ export class WebBluetoothTransport implements Transport {
     const { ble_chunk, ble_pace_ms } = P.timing;
     const run = async () => {
       for (let i = 0; i < bytes.length; i += ble_chunk) {
+        const pace = this.paceMs ?? ble_pace_ms;
         const part = bytes.slice(i, i + ble_chunk);
         if (this.ch.writeValueWithoutResponse) await this.ch.writeValueWithoutResponse(part);
         else await this.ch.writeValue(part);
-        await sleep(ble_pace_ms);
+        await bgSleep(pace);
       }
     };
     const r = this.queue.then(run, run);
@@ -114,6 +154,10 @@ export class WebBluetoothTransport implements Transport {
 
   async close() {
     this.closing = true;
+    if (this.onDisc) {
+      this.device.removeEventListener?.("gattserverdisconnected", this.onDisc);
+      this.onDisc = null;
+    }
     try {
       await this.ch.stopNotifications();
     } catch {

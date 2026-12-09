@@ -298,6 +298,14 @@ export class Link {
     return this.exclusive(() => this.askRaw(ty, payload, timeoutMs));
   }
 
+  /** Sends a frame without waiting for an answer (used by pipelined OTA `CHUNK_DATA_NOACK`). */
+  sendNoAck(ty: number, payload: Uint8Array): Promise<void> {
+    return this.exclusive(async () => {
+      if (this.closed) throw new Error("not connected");
+      await this.t.write(this.session.request(ty, payload, performance.now()));
+    });
+  }
+
   ok(ty: number, payload: Uint8Array = new Uint8Array(), timeoutMs?: number) {
     return this.exclusive(() => this.okRaw(ty, payload, timeoutMs));
   }
@@ -419,6 +427,7 @@ export class Link {
         try {
           const { rest } = await this.askRaw(HELLO, this.helloAgain(), undefined, false);
           this.noteHello(rest);
+          if (unlocked) t.setBlePace?.(10);
           return unlocked ? 115200 : 9600;
         } catch {
           await sleep(500);
@@ -437,6 +446,7 @@ export class Link {
   bleSlow(): Promise<void> {
     if (!this.t.unlock || this.closed) return Promise.resolve();
     return this.exclusive(async () => {
+      this.t.setBlePace?.(P.timing.ble_pace_ms);
       try {
         await this.askRaw(P.msg.BAUD, baudPayload(9600), 3000, false);
         await sleep(150); // the answer has left; the radio switches once its ring is empty

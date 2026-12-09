@@ -64,10 +64,12 @@ export class NativeTransport implements Transport {
   label = "";
   baud?: number;
   setBaud?: (rate: number) => Promise<void>;
+  setBlePace?: (ms: number) => void;
   unlock?: () => Promise<boolean>;
   onData: (b: Uint8Array) => void = () => {};
   onClose: (why: string) => void = () => {};
   private closing = false;
+  private blePaceMs?: number;
 
   private id = "";
   private conn = 0;
@@ -82,6 +84,7 @@ export class NativeTransport implements Transport {
         this.baud = rate;
       };
     } else {
+      this.setBlePace = (ms) => { this.blePaceMs = Math.max(1, Math.round(ms)); };
       // LINK-15.1: the module's speed unlock (the shell writes only this shape to FF31)
       this.unlock = async () => {
         const token = new Uint8Array(20);
@@ -133,7 +136,7 @@ export class NativeTransport implements Transport {
   write(bytes: Uint8Array): Promise<void> {
     const run = async () => {
       const { invoke } = await api();
-      await invoke("transport_write", { bytes: Array.from(bytes), conn: this.conn });
+      await invoke("transport_write", { bytes: Array.from(bytes), conn: this.conn, paceMs: this.blePaceMs });
     };
     const r = this.queue.then(run, run);
     this.queue = r.catch(() => {});

@@ -240,7 +240,7 @@ fn stale(app: &App, conn: Option<u64>) -> bool {
 const REPLACED: &str = "This connection was replaced by a newer one.";
 
 #[tauri::command]
-async fn transport_write(app: State<'_, App>, bytes: Vec<u8>, conn: Option<u64>) -> Result<(), String> {
+async fn transport_write(app: State<'_, App>, bytes: Vec<u8>, conn: Option<u64>, pace_ms: Option<u32>) -> Result<(), String> {
     let n = bytes.len();
     let open = app.open.lock().await;
     let r = if stale(&app, conn) {
@@ -249,7 +249,7 @@ async fn transport_write(app: State<'_, App>, bytes: Vec<u8>, conn: Option<u64>)
     } else {
         match open.as_ref() {
             Some(Open::Serial(s)) => s.write(&bytes),
-            Some(Open::Ble(b)) => b.write(&bytes).await,
+            Some(Open::Ble(b)) => b.write(&bytes, pace_ms).await,
             // the RM-08: the I/O thread's answer waited for off the lock and off the async runtime, with a time-out
             // (a device gone while open must not hold every later write, close and open)
             Some(Open::Hid(h)) => {
