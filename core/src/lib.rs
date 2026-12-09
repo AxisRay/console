@@ -88,3 +88,4 @@ pub mod zonecap;
 
 /// The protocol numbers, re-exported from ferrite so callers don't need a second dependency.
 pub use ferrite_core::link;
+pub use ferrite_core::{ota, reader, sha256};

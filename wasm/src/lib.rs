@@ -102,6 +102,327 @@ pub fn audio_decode(p: &[u8]) -> Vec<i16> {
     ferrite_console_core::audio::decode(p)
 }
 
+/// Unpacks a `.btf` file into its plaintext MCU image for Bluetooth OTA compression.
+#[wasm_bindgen]
+pub fn ota_unpack_btf(btf: &[u8]) -> Result<Vec<u8>, JsError> {
+    firmware::unpack(btf).map(|(img, _)| img).map_err(|e| JsError::new(&e))
+}
+
+/// Encodes an `OTA_BEGIN` payload using `ferrite-core::ota::encode_begin_with_patch`.
+#[wasm_bindgen]
+pub fn ota_encode_begin(raw_len: u32, sha256: &[u8], algo: u8, version: &str, patch_len: u32) -> Vec<u8> {
+    if sha256.len() < 32 {
+        return Vec::new();
+    }
+    let mut sha = [0u8; 32];
+    sha.copy_from_slice(&sha256[..32]);
+    let mut out = [0u8; 80];
+    match ferrite_console_core::ota::encode_begin_with_patch(raw_len, &sha, algo, version, patch_len, &mut out) {
+        Some(n) => out[..n].to_vec(),
+        None => Vec::new(),
+    }
+}
+
+/// Encodes an `OTA_CHUNK_BEGIN` payload using `ferrite-core::ota::encode_chunk_begin`.
+#[wasm_bindgen]
+pub fn ota_encode_chunk_begin(idx: u16, comp_len: u16, raw_len: u16, flags: u8, raw_crc32: u32) -> Vec<u8> {
+    ferrite_console_core::ota::encode_chunk_begin(ferrite_console_core::ota::ChunkBeginReq {
+        idx,
+        comp_len,
+        raw_len,
+        flags,
+        raw_crc32,
+    })
+    .to_vec()
+}
+
+/// Encodes an `OTA_CHUNK_DATA` / `OTA_CHUNK_DATA_NOACK` payload using `ferrite-core::ota::encode_chunk_data`.
+#[wasm_bindgen]
+pub fn ota_encode_chunk_data(idx: u16, off: u16, frag: &[u8], no_ack: bool) -> Vec<u8> {
+    let mut out = vec![0u8; 5 + frag.len()];
+    match ferrite_console_core::ota::encode_chunk_data(idx, off, frag, no_ack, &mut out) {
+        Some(n) => {
+            out.truncate(n);
+            out
+        }
+        None => Vec::new(),
+    }
+}
+
+/// Encodes an `OTA_CHUNK_END` payload using `ferrite-core::ota::encode_chunk_end`.
+#[wasm_bindgen]
+pub fn ota_encode_chunk_end(idx: u16) -> Vec<u8> {
+    ferrite_console_core::ota::encode_chunk_end(idx).to_vec()
+}
+
+/// Heatshrink (`W=10, L=4`) encoder shared by per-chunk compression and `detools` delta patches.
+fn heatshrink_encode(src: &[u8], out: &mut Vec<u8>) {
+    use ferrite_console_core::ota;
+    const WIN: usize = 1 << 10;
+    const MAX_MATCH: usize = 1 << 4;
+    let mut bitbuf = 0u32;
+    let mut bits = 0u8;
+    let mut put_bits = |val: u32, n: u8, dst: &mut Vec<u8>| {
+        bitbuf = (bitbuf << n) | (val & ((1u32 << n) - 1));
+        bits += n;
+        while bits >= 8 {
+            bits -= 8;
+            dst.push(((bitbuf >> bits) & 0xFF) as u8);
+        }
+    };
+
+    let mut head = [u32::MAX; 4096];
+    let mut prev = vec![u32::MAX; WIN];
+    let len = src.len();
+    let mut i = 0usize;
+    while i < len {
+        let mut best_l = 0usize;
+        let mut best_d = 0usize;
+        if i + 2 < len {
+            let h = (((src[i] as usize) << 4) ^ (src[i + 1] as usize) ^ ((src[i + 2] as usize) << 2)) & 4095;
+            let mut cand = head[h];
+            let mut steps = 0u8;
+            while cand != u32::MAX && steps < 32 {
+                let cp = cand as usize;
+                let dist = i - cp;
+                if dist == 0 || dist > WIN {
+                    break;
+                }
+                let max_l = MAX_MATCH.min(len - i);
+                let mut l = 0usize;
+                while l < max_l && src[cp + l] == src[i + l] {
+                    l += 1;
+                }
+                if l > best_l {
+                    best_l = l;
+                    best_d = dist;
+                    if best_l == max_l {
+                        break;
+                    }
+                }
+                cand = prev[cp & (WIN - 1)];
+                steps += 1;
+            }
+            prev[i & (WIN - 1)] = head[h];
+            head[h] = i as u32;
+        }
+        // Backref costs 1 + 10 + 4 = 15 bits; 2 literals cost 18 bits -> emit backref if len >= 2!
+        if best_l >= 2 {
+            put_bits(0, 1, out);
+            put_bits((best_d - 1) as u32, ota::HS_WINDOW_SZ2, out);
+            put_bits((best_l - 1) as u32, ota::HS_LOOKAHEAD_SZ2, out);
+            for k in 1..best_l {
+                if i + k + 2 < len {
+                    let p = i + k;
+                    let h = (((src[p] as usize) << 4) ^ (src[p + 1] as usize) ^ ((src[p + 2] as usize) << 2)) & 4095;
+                    prev[p & (WIN - 1)] = head[h];
+                    head[h] = p as u32;
+                }
+            }
+            i += best_l;
+        } else {
+            put_bits(1, 1, out);
+            put_bits(src[i] as u32, 8, out);
+            i += 1;
+        }
+    }
+    if bits > 0 {
+        out.push(((bitbuf << (8 - bits)) & 0xFF) as u8);
+    }
+}
+
+/// Compresses one 2 KB OTA chunk with Heatshrink (`W=10, L=4`); returns empty when compression does not shrink it.
+#[wasm_bindgen]
+pub fn ota_compress_chunk(raw: &[u8]) -> Vec<u8> {
+    if raw.is_empty() || raw.len() > ferrite_console_core::ota::CHUNK_SIZE {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(raw.len());
+    heatshrink_encode(raw, &mut out);
+    if out.len() < raw.len() { out } else { Vec::new() }
+}
+
+/// CRC-32 (IEEE / zlib) for an OTA chunk, matching `ferrite_core::reader::crc32`.
+#[wasm_bindgen]
+pub fn ota_crc32(data: &[u8]) -> u32 {
+    ferrite_console_core::reader::crc32(0, data)
+}
+
+/// SHA-256 (32 raw bytes) for an OTA image, matching `ferrite_core::sha256::sha256`.
+#[wasm_bindgen]
+pub fn ota_sha256(data: &[u8]) -> Vec<u8> {
+    ferrite_console_core::sha256::sha256(data).to_vec()
+}
+
+/// 8-byte base fingerprint of an unpacked MCU image (matches the radio's `BEGIN` response bytes `4..12`).
+#[wasm_bindgen]
+pub fn ota_base_fp(raw: &[u8]) -> Vec<u8> {
+    ferrite_console_core::ota::base_fingerprint(raw).to_vec()
+}
+
+/// Builds a standard `detools` sequential bsdiff + heatshrink (`W=10, L=4`) whole-image patch from `old` to `new`.
+/// Self-verifies exact reconstruction AND tail-staging non-overlap safety inside `SPI_BASE..SPI_END`.
+/// Returns an empty `Vec` if no valid patch fits the SPI staging area (caller falls back to per-chunk Heatshrink).
+#[wasm_bindgen]
+pub fn ota_make_detools_patch(old: &[u8], new: &[u8]) -> Vec<u8> {
+    use ferrite_console_core::ota;
+    if old.is_empty() || new.is_empty() || new.len() > ota::MAX_IMAGE {
+        return Vec::new();
+    }
+
+    fn push_detools_size(out: &mut Vec<u8>, val: i64) {
+        let neg = val < 0;
+        let mut mag = val.unsigned_abs();
+        let mut b = (mag & 0x3F) as u8;
+        if neg {
+            b |= 0x40;
+        }
+        mag >>= 6;
+        if mag > 0 {
+            b |= 0x80;
+        }
+        out.push(b);
+        while mag > 0 {
+            let mut nb = (mag & 0x7F) as u8;
+            mag >>= 7;
+            if mag > 0 {
+                nb |= 0x80;
+            }
+            out.push(nb);
+        }
+    }
+
+    // 1. Build sequential bsdiff stream (diff_size, diff, extra_size, extra, adjustment).
+    const W: usize = 12;
+    let mut index: std::collections::HashMap<[u8; 12], u32> = std::collections::HashMap::with_capacity(old.len() / 2);
+    let mut pos = 0usize;
+    while pos + W <= old.len() {
+        let key: [u8; 12] = old[pos..pos + W].try_into().unwrap();
+        index.entry(key).or_insert(pos as u32);
+        pos += 2;
+    }
+
+    let mut bsdiff = Vec::with_capacity(new.len() / 2);
+    let mut scan = 0usize;
+    let mut lastscan = 0usize;
+    let mut lastpos: isize = 0;
+    let new_n = new.len();
+    let old_n = old.len();
+
+    while scan < new_n {
+        let mut best_pos: Option<usize> = None;
+        let mut best_start = scan;
+        let mut best_len = 0usize;
+        let mut s = scan;
+        while s + W <= new_n {
+            let key: [u8; 12] = new[s..s + W].try_into().unwrap();
+            if let Some(&p32) = index.get(&key) {
+                let p = p32 as usize;
+                let mut f = W;
+                while s + f < new_n && p + f < old_n {
+                    let end = (f + 16).min(new_n - s).min(old_n - p);
+                    let m = (f..end).filter(|&t| new[s + t] == old[p + t]).count();
+                    if m * 20 < (end - f) * 9 {
+                        break;
+                    }
+                    f = end;
+                }
+                let mut b = 0usize;
+                while s - b > lastscan && p - b > 0 {
+                    let step = 16.min(s - b - lastscan).min(p - b);
+                    let m = (1..=step).filter(|&t| new[s - b - t] == old[p - b - t]).count();
+                    if m * 20 < step * 9 {
+                        break;
+                    }
+                    b += step;
+                }
+                if f + b >= 16 {
+                    best_pos = Some(p - b);
+                    best_start = s - b;
+                    best_len = f + b;
+                    break;
+                }
+            }
+            s += 2;
+        }
+
+        let Some(old_pos) = best_pos else {
+            // Trailing extra bytes only
+            let extra_len = new_n - lastscan;
+            push_detools_size(&mut bsdiff, 0);
+            push_detools_size(&mut bsdiff, extra_len as i64);
+            bsdiff.extend_from_slice(&new[lastscan..new_n]);
+            break;
+        };
+
+        if best_start > lastscan {
+            // Emit extra bytes before this match, then adjust old_pos to old_pos
+            let extra_len = best_start - lastscan;
+            push_detools_size(&mut bsdiff, 0);
+            push_detools_size(&mut bsdiff, extra_len as i64);
+            bsdiff.extend_from_slice(&new[lastscan..best_start]);
+            push_detools_size(&mut bsdiff, (old_pos as i64) - (lastpos as i64));
+        } else if old_pos as isize != lastpos {
+            push_detools_size(&mut bsdiff, 0);
+            push_detools_size(&mut bsdiff, 0);
+            push_detools_size(&mut bsdiff, (old_pos as i64) - (lastpos as i64));
+        }
+
+        // Emit diff block
+        push_detools_size(&mut bsdiff, best_len as i64);
+        for t in 0..best_len {
+            bsdiff.push(new[best_start + t].wrapping_sub(old[old_pos + t]));
+        }
+        lastscan = best_start + best_len;
+        lastpos = (old_pos + best_len) as isize;
+        scan = lastscan;
+
+        if lastscan < new_n {
+            // Zero extra + zero adjust (next iteration will emit extra/adjust as needed)
+            push_detools_size(&mut bsdiff, 0);
+            push_detools_size(&mut bsdiff, 0);
+        }
+    }
+
+    // 2. Heatshrink encode (W=10 -> 1024 B window, L=4 -> 1..16 B match)
+    let mut patch = Vec::with_capacity(bsdiff.len() / 2 + 16);
+    patch.push(ota::DETOOLS_HDR_SEQ_HEATSHRINK);
+    push_detools_size(&mut patch, new.len() as i64);
+    patch.push(ota::HS_WINDOW_SZ2);
+    patch.push(ota::HS_LOOKAHEAD_SZ2);
+    heatshrink_encode(&bsdiff, &mut patch);
+
+    let Some(patch_base) = ota::patch_spi_base(patch.len() as u32) else {
+        return Vec::new();
+    };
+    let patch_end = patch_base + patch.len() as u32;
+
+    // Compare reconstructed bytes in order, checking sector overlap at the first byte of each sector.
+    let consumed = std::cell::Cell::new(0usize);
+    let read_patch = || {
+        let pos = consumed.get();
+        let byte = *patch.get(pos)?;
+        consumed.set(pos + 1);
+        Some(byte)
+    };
+    let Ok(mut decoder) = ota::DetoolsDecoder::new(old, read_patch, new.len()) else {
+        return Vec::new();
+    };
+    for (offset, &expected) in new.iter().enumerate() {
+        if decoder.next_byte() != Ok(Some(expected)) {
+            return Vec::new();
+        }
+        let out_addr = ota::SPI_BASE + offset as u32;
+        if (out_addr & 4095) == 0 {
+            let unread_addr = patch_base + consumed.get() as u32;
+            if out_addr + 4096 > unread_addr && out_addr < patch_end {
+                return Vec::new();
+            }
+        }
+    }
+    patch
+}
+
 /// The protocol numbers the UI uses, as JSON.
 #[wasm_bindgen]
 pub fn protocol() -> String {
@@ -112,7 +433,7 @@ pub fn protocol() -> String {
                  "REBOOT": msg::REBOOT, "KEY": msg::KEY, "CMD": msg::CMD, "MORE": msg::MORE, "UI": msg::UI, "READ_MANY": msg::READ_MANY, "WRITE_MANY": msg::WRITE_MANY, "USED": msg::USED,
                  "LOG_READ": msg::LOG_READ, "SUBSCRIBE": msg::SUBSCRIBE, "EVENT": msg::EVENT, "HEARD": msg::HEARD, "MSGS": msg::MSGS, "MSG_SEND": msg::MSG_SEND, "MSG_STOP": msg::MSG_STOP,
                  "MSG_DELETE": msg::MSG_DELETE, "MSG_READ": aprs::MSG_READ, "AUDIO": msg::AUDIO, "AUDIO_DATA": msg::AUDIO_DATA,
-                 "DATA_READ": msg::DATA_READ, "DATA_WRITE": msg::DATA_WRITE, "CLOCK": msg::CLOCK, "STATE": msg::STATE, "TUNE": msg::TUNE, "BEACON": msg::BEACON, "SSB_WRITE": msg::SSB_WRITE },
+                 "DATA_READ": msg::DATA_READ, "DATA_WRITE": msg::DATA_WRITE, "CLOCK": msg::CLOCK, "STATE": msg::STATE, "TUNE": msg::TUNE, "BEACON": msg::BEACON, "SSB_WRITE": msg::SSB_WRITE, "OTA": msg::OTA },
         "data": { "READ": ferrite_console_core::link::data::READ, "CRC": ferrite_console_core::link::data::CRC,
                   "READ_MAX": ferrite_console_core::link::data::READ_MAX, "SECTOR": ferrite_console_core::link::data::SECTOR },
         "what": { "SETTINGS": what::SETTINGS, "CHANNEL": what::CHANNEL, "ZONE": what::ZONE, "PRESET": what::PRESET, "APRS": what::APRS, "POSITION": what::POSITION,

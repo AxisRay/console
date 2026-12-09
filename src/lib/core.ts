@@ -100,7 +100,7 @@ export type Timing = {
   hold_for_long_ms: number;
 };
 export type Protocol = {
-  msg: Record<"HELLO" | "INFO" | "AUTH" | "READ" | "WRITE" | "DELETE" | "BEGIN" | "END" | "SLOT" | "BAUD" | "REBOOT" | "KEY" | "CMD" | "MORE" | "UI" | "READ_MANY" | "WRITE_MANY" | "USED" | "LOG_READ" | "SUBSCRIBE" | "EVENT" | "HEARD" | "MSGS" | "MSG_SEND" | "MSG_STOP" | "MSG_DELETE" | "MSG_READ" | "AUDIO" | "AUDIO_DATA" | "DATA_READ" | "DATA_WRITE" | "CLOCK" | "STATE" | "TUNE" | "BEACON" | "SSB_WRITE", number>;
+  msg: Record<"HELLO" | "INFO" | "AUTH" | "READ" | "WRITE" | "DELETE" | "BEGIN" | "END" | "SLOT" | "BAUD" | "REBOOT" | "KEY" | "CMD" | "MORE" | "UI" | "READ_MANY" | "WRITE_MANY" | "USED" | "LOG_READ" | "SUBSCRIBE" | "EVENT" | "HEARD" | "MSGS" | "MSG_SEND" | "MSG_STOP" | "MSG_DELETE" | "MSG_READ" | "AUDIO" | "AUDIO_DATA" | "DATA_READ" | "DATA_WRITE" | "CLOCK" | "STATE" | "TUNE" | "BEACON" | "SSB_WRITE" | "OTA", number>;
   /** LINK-59: `DATA_READ`'s ops and its most bytes, and the erase unit. */
   data: { READ: number; CRC: number; READ_MAX: number; SECTOR: number };
   what: Record<"SETTINGS" | "CHANNEL" | "ZONE" | "PRESET" | "APRS" | "POSITION" | "QUICK" | "WAYPOINT" | "DTMF" | "PRESET_SKIPS" | "SAT" | "SAT_INFO" | "RADIO" | "ACARS_OWN" | "PAGER_NAME", number>;
@@ -965,3 +965,31 @@ export const migrateRegions = (layout: number): [number, number][] | null => JSO
 export const erasedCrc = (len: number): number => wasm.migrate_erased_crc(len);
 /** CRC-32/ISO-HDLC, as DATA_READ's CRC. */
 export const dataCrc32 = (b: Uint8Array): number => wasm.data_crc32(b);
+/** Unpacks a `.btf` file into its plaintext MCU image for Bluetooth OTA compression. */
+export const otaUnpackBtf = (btf: Uint8Array): Uint8Array => wasm.ota_unpack_btf(btf);
+/** Compresses one 2 KB OTA chunk with Heatshrink (W=10, L=4); empty Uint8Array if it doesn't shrink. */
+export const otaCompressChunk = (raw: Uint8Array): Uint8Array => wasm.ota_compress_chunk(raw);
+/** CRC-32 for a Bluetooth OTA chunk. */
+export const otaCrc32 = (b: Uint8Array): number => wasm.ota_crc32(b);
+/** SHA-256 (32 raw bytes) for a Bluetooth OTA image. */
+export const otaSha256 = (b: Uint8Array): Uint8Array => wasm.ota_sha256(b);
+export const otaBaseFp = (raw: Uint8Array): Uint8Array => wasm.ota_base_fp(raw);
+export const otaMakeDetoolsPatch = (oldRaw: Uint8Array, newRaw: Uint8Array): Uint8Array =>
+  wasm.ota_make_detools_patch(oldRaw, newRaw);
+export const otaEncodeBegin = (
+  rawLen: number,
+  sha256: Uint8Array,
+  algo: number,
+  version: string,
+  patchLen = 0,
+): Uint8Array => wasm.ota_encode_begin(rawLen, sha256, algo, version, patchLen);
+export const otaEncodeChunkBegin = (
+  idx: number,
+  compLen: number,
+  rawLen: number,
+  flags: number,
+  rawCrc32: number,
+): Uint8Array => wasm.ota_encode_chunk_begin(idx, compLen, rawLen, flags, rawCrc32 >>> 0);
+export const otaEncodeChunkData = (idx: number, off: number, frag: Uint8Array, noAck = false): Uint8Array =>
+  wasm.ota_encode_chunk_data(idx, off, frag, noAck);
+export const otaEncodeChunkEnd = (idx: number): Uint8Array => wasm.ota_encode_chunk_end(idx);
