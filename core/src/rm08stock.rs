@@ -291,8 +291,14 @@ impl EnterBootloader {
                 }
             },
             Eb::Version => {
+                // The bootloader answers the app's handshake as stock does (an empty ACK), then doesn't take stock's
+                // version request (a status that isn't ACK): it waits for an update already, so no 'U' (BACKUP-16;
+                // seen on the bench, Dec 11, 2026, the radio started with EXIT + BAND held). Safe either way: the flash
+                // then opens with the bootloader's own handshake, which stock's app never acknowledges.
                 if f.cmd != CPS_VERSION || status(&f) != Some(ACK) {
-                    return fail(format!("the version: {}; stopped", status_of(&f)));
+                    self.firmware = None;
+                    self.silent = true;
+                    return fail(format!("the radio answered as its bootloader ({}): it waits for an update already", status_of(&f)));
                 }
                 self.version = String::from_utf8_lossy(f.data).into_owned();
                 self.ask_u()

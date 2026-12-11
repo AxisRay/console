@@ -24,6 +24,8 @@ enum Mode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Key {
     Hello,
+    /// Stock's version request (a reply as the real bootloader gives, in place of stock's).
+    Version,
     Count,
     Finish,
     Packet(u16),
@@ -90,6 +92,13 @@ impl Fake {
         };
         self.cmds.push((Mode::Stock, f.cmd));
         let (cmd, arg, data) = (f.cmd, f.arg, f.data.to_vec());
+        if cmd == CPS_VERSION {
+            match self.fault(Key::Version) {
+                Some(None) => return,
+                Some(Some(code)) => return self.reply(cmd, code, &[]),
+                None => {}
+            }
+        }
         match self.state {
             0 if data == APP_HELLO => {
                 self.state = 1;
@@ -414,6 +423,18 @@ fn enter_bootloader_silence_and_others() {
     let (_, m) = enter(&mut dev);
     assert!(m.silent);
     assert_eq!(dev.sent.len(), 2);
+}
+
+/// The real bootloader (bench, Dec 11, 2026): an empty ACK to the app's handshake, as stock's, then no ACK to stock's
+/// version request: taken as the bootloader already (silent), so the update goes straight to its flash.
+#[test]
+fn enter_bootloader_an_ack_then_no_version_is_the_bootloader() {
+    let mut dev = Fake::new(Mode::Stock);
+    dev.error.insert(Key::Version, 0x7F);
+    let (step, m) = enter(&mut dev);
+    assert!(failed(&step).contains("bootloader"), "{step:?}");
+    assert!(m.silent);
+    assert_eq!(dev.cmds.iter().map(|c| c.1).collect::<Vec<_>>(), [HANDSHAKE, CPS_VERSION], "no 'U'");
 }
 
 #[test]
