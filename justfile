@@ -9,8 +9,8 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 import? 'personal.just'
 
 # Branch rm08-console-ffw: Ferrite's rm08-ffw (the update file for both radios, the RM-08 storing, its restorer) is
-# the worktree ../wt-ffw until it is merged. Cargo.toml points there too; drop both when it is merged.
-export FERRITE_DIR := env("FERRITE_DIR", justfile_directory() / "../wt-ffw")
+# the worktree ../wt-rm08 until it is merged. Cargo.toml points there too; drop both when it is merged.
+export FERRITE_DIR := env("FERRITE_DIR", justfile_directory() / "../wt-rm08")
 
 version := `sed -n 's/^  "version": "\(.*\)",/\1/p' package.json`
 

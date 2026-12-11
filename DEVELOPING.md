@@ -81,10 +81,10 @@ FIRMWARE="RELEASE.ffw READER.btf RESTORER.btf" tools/desktop-build.sh release --
 ## The RM-08 over USB
 
 **Branch `rm08-console-ffw`** builds against Ferrite's branch `rm08-ffw` (the update file for both radios,
-`ferrite-update-2`; the RM-08 storing; its restorer), checked out as the worktree `../wt-ffw` until it is merged:
-`Cargo.toml`'s Ferrite paths name `../wt-ffw`, and the justfile exports `FERRITE_DIR=../wt-ffw` (the e2e tests'
+`ferrite-update-2`; the RM-08 storing; its restorer), checked out as the worktree `../wt-rm08` until it is merged:
+`Cargo.toml`'s Ferrite paths name `../wt-rm08`, and the justfile exports `FERRITE_DIR=../wt-rm08` (the e2e tests'
 simulator and `tools/ffw.py`, `bundle-firmware`, the fonts read `FERRITE_DIR`, else `../ferrite`). Running Playwright
-or the scripts without `just`: `export FERRITE_DIR=../wt-ffw` first. The RM-08's simulator is `../wt-ffw`'s
+or the scripts without `just`: `export FERRITE_DIR=../wt-rm08` first. The RM-08's simulator is `../wt-rm08`'s
 `target/rm08` build (`just sim rm08` there, or `cargo build -p ferrite-sim --features radio-rm08 --target-dir
 target/rm08`). Back to `../ferrite`: revert the commit that set these.
 
