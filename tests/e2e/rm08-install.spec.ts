@@ -127,7 +127,7 @@ test("rm08: backup, install (English built in), update, back to stock", async ({
   await chooseFfw(page, up);
   // The supply: Ferrite's volts when it has reported them, else the owner's tick (the box goes once the volts come:
   // under load that was between the count and the click, and the click waited out the test)
-  const supply = page.getByRole("region", { name: "RM-08 update" }).getByLabel("The supply gives 13.8 V");
+  const supply = up.getByLabel("The supply gives 13.8 V");
   if (await supply.count()) await supply.check({ timeout: 5_000 }).catch(() => {});
   await expect(up.getByRole("button", { name: /^Update to Ferrite/ })).toBeEnabled();
   await shots(page, info, "rm08-update-ready");
@@ -212,7 +212,9 @@ test("rm08: a backup written by Ferrite's tools/rm08.py (.fbin) is read for Back
   await expect(rs.locator('[data-k="rm08-restore-backup"]')).toContainText("radio ID R28JM FS305 27VVY DNE4G");
   await rs.getByLabel("Radtel's stock firmware for the RM-08").setInputFiles(file("stock.binX"));
   await expect(rs.locator('[data-k="rm08-stock-notes"]')).toContainText("the icons");
-  await expect(rs.locator('[data-k="rm08-restore-block"]')).toContainText("restorer"); // only the restorer image missing
+  // only the restorer image missing, unless this build bundles one (bundle-firmware with Ferrite's built restorer)
+  if (existsSync("dist/firmware/ferrite-rm08-restorer.binX")) await expect(rs.locator('[data-k="rm08-restore-block"]')).toHaveCount(0);
+  else await expect(rs.locator('[data-k="rm08-restore-block"]')).toContainText("restorer");
 });
 
 test("rm08: an update file with nothing for the RM-08 is refused", async ({ page }) => {

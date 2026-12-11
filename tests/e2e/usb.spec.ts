@@ -54,13 +54,16 @@ async function binx(page: Page, mangle = false) {
 }
 
 /** Chooses `file` on the RM-08's Firmware page, confirms the supply when asked, and updates. */
-async function update(page: Page, file: Awaited<ReturnType<typeof binx>>, verb: "Update" | "Install" = "Update") {
+async function update(page: Page, file: Awaited<ReturnType<typeof binx>>) {
+  // on Ferrite the bare .binX is under Advanced (the update file is the page's own)
+  const adv = page.getByText("Advanced: update with a bare .binX");
+  if (await adv.count()) await adv.click();
   const card = page.getByRole("region", { name: "RM-08 update" });
   await card.getByLabel("RM-08 update file").setInputFiles(file);
   await expect(card.locator('[data-k="rm08-file"]')).toContainText(file.name);
   const confirm = card.getByLabel("The supply gives 13.8 V");
   if (await confirm.count()) await confirm.check();
-  await card.getByRole("button", { name: `${verb} with ${file.name}` }).click();
+  await card.getByRole("button", { name: `Update with ${file.name}` }).click();
   return card;
 }
 
@@ -97,7 +100,7 @@ test("usb: the connect choices: USB (RM-08) where WebHID is", async ({ page }, i
   await expect(page.getByRole("button", { name: "Connect with USB" })).toBeEnabled();
 });
 
-test("usb: an RM-08 on its stock firmware: told apart, its settings backed up, then Ferrite installed", async ({ page }, info) => {
+test("usb: an RM-08 on its stock firmware: told apart; Firmware sends it to Install, the one place to install from", async ({ page }, info) => {
   b = await startRm08Bridge("stock");
   // From the welcome: the radio is told apart there, and Firmware is where its options are
   await noSaveDialog(page);
@@ -112,21 +115,13 @@ test("usb: an RM-08 on its stock firmware: told apart, its settings backed up, t
   await expect(status(page)).toContainText("RM-08 on its stock firmware");
   await expect(page.locator('[data-k="rm08-firmware"]')).toContainText("its stock firmware");
   await expect(page.locator(".card dd").nth(1)).toContainText("Bridge (RM-08 USB");
-  await expect(page.locator('[data-k="rm08-firmware"]')).toContainText("its stock firmware");
-  await expect(page.getByRole("region", { name: "RM-08 update" }).locator('[data-k="rm08-supply"]')).toContainText("can't tell Console");
+  // no second install here: no stock-settings backup, no bare .binX; one way on, the Install tab
+  await expect(page.getByRole("region", { name: "RM-08 update" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Back up stock settings" })).toHaveCount(0);
+  await expect(page.locator('[data-k="rm08-install-link"]')).toContainText("backs up the whole radio first");
   await shot(page, info, "usb-stock-firmware");
-  // The backup: 64 KB, saved as downloads (read only)
-  const saved = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Back up stock settings" }).click();
-  expect((await saved).suggestedFilename()).toMatch(/^rm08-stock-settings-.*\.bin$/);
-  await expect(page.locator('[data-k="rm08-backed-up"]')).toBeVisible({ timeout: 30_000 });
-  expect(await page.evaluate(() => (window as any).ferrite.rm08panel.lastBackup.length)).toBe(0x10000);
-  // The install: 'U' into the bootloader, the .binX, then Console connects to the new Ferrite by itself
-  const card = await update(page, await binx(page), "Install");
-  await expect(card.getByText("Done: the radio restarts")).toBeVisible({ timeout: 60_000 });
-  await expect(status(page)).toContainText("Connected: Bridge (RM-08 USB", { timeout: 30_000 });
-  expect(await model(page)).toBe("rm08");
-  await shot(page, info, "usb-stock-installed");
+  await page.getByRole("link", { name: "Go to Install" }).click();
+  await expect(page.getByRole("region", { name: "RM-08 install" })).toBeVisible({ timeout: 15_000 });
 });
 
 test("usb: a radio in its bootloader (silent): the update from Firmware, then Ferrite answers", async ({ page }, info) => {
@@ -135,7 +130,6 @@ test("usb: a radio in its bootloader (silent): the update from Firmware, then Fe
   await bridge(page);
   await expect(status(page)).toContainText("RM-08 not answering over USB", { timeout: 15_000 });
   await expect(page.locator('[data-k="rm08-firmware"]')).toContainText("bootloader");
-  await expect(page.getByRole("region", { name: "Stock settings backup" })).toHaveCount(0);
   const card = await update(page, await binx(page));
   await expect(card.getByText("no answer to the handshake: the radio waits in its bootloader already")).toBeVisible({ timeout: 30_000 });
   await expect(card.getByText("Done: the radio restarts")).toBeVisible({ timeout: 60_000 });

@@ -1,8 +1,8 @@
 <script lang="ts">
   // The Firmware page on an RM-08 (rm08panel.svelte.ts): its updates take a .binX through Radtel's USB bootloader,
   // not the RT-950 Pro's .ffw over the cable. Connected on Ferrite: the update ('U', then the bootloader). On its
-  // stock firmware: the stock settings backup first, then Ferrite's .binX the same way. Silent (its bootloader):
-  // the update again. Back to stock is Radtel's own .binX through the same update: Console never ships it.
+  // stock firmware: a pointer to Install (the whole-chip backup, then the update file with its parts); one place to
+  // install from. Silent (its bootloader): a .binX straight in. A bare .binX on Ferrite is under Advanced.
   import { rm08panel, rm08Firmware } from "../rm08panel.svelte";
   import { radio } from "../radio.svelte";
   import { binxProblems, loadCore } from "../core";
@@ -57,69 +57,31 @@
   const mine = $derived(radio.info?.firmware ?? radio.hello?.firmware ?? "");
   // Connected another way (the demo radio): the update needs the radio's USB.
   const viaUsb = $derived(fw !== "ferrite" || radio.kind === "usb");
-  const verb = $derived(fw === "stock" ? "Install" : "Update");
 </script>
 
-<div class="page">
-  <section class="card" aria-label="RM-08 firmware">
-    <h1>Firmware on the {model?.name ?? "RM-08"}</h1>
-    <dl class="facts">
-      <dt>Your radio</dt>
-      <dd data-k="rm08-firmware">
-        {#if fw === "ferrite"}Ferrite {mine}{:else if fw === "stock"}its stock firmware{:else if fw === "silent"}not answering: waiting in its bootloader, or off{:else}not connected{/if}
-      </dd>
-      <dt>Over</dt>
-      <dd>{radio.label || radio.usbFound?.label || "USB"}</dd>
-    </dl>
-    <p class="sub hint">
-      The RM-08 updates with a .binX file through Radtel's bootloader on its USB-C DATA port. The bootloader itself is never
-      changed, so a radio left in it by a failed update can always be updated again from here.
-    </p>
-  </section>
-
-  {#if fw === "stock"}
-    <section class="card" aria-label="Stock settings backup">
-      <h2>1. Back up the stock settings</h2>
-      <p class="sub">
-        Saves the stock firmware's settings (64 KB of the radio's memory, and a description) to this computer, before Ferrite goes on.
-        Read only: nothing on the radio changes. Ferrite on the RM-08 doesn't touch this memory.
-      </p>
-      <div class="row">
-        <button class="btn" class:primary={!rm08panel.backedUp} disabled={busy} onclick={() => rm08panel.backup()}>{rm08panel.busy === "backup" ? "Backing up…" : "Back up stock settings"}</button>
-        {#if rm08panel.backedUp}<span class="ok" data-k="rm08-backed-up">Saved {rm08panel.backedUp}</span>{/if}
-      </div>
-    </section>
+{#snippet supplyBox(k: string)}
+  {#if supply.level === "refuse"}
+    <p class="err" role="alert" data-k={k}>{supply.text}</p>
+  {:else if supply.level === "ok"}
+    <p class="sub" data-k={k}>Supply {supply.volts?.toFixed(1)} V: enough for the update.</p>
+  {:else}
+    <label class="confirm" data-k={k}>
+      <input type="checkbox" bind:checked={confirmed} aria-label="The supply gives 13.8 V" />
+      {noReading} The radio is on a 13.8 V supply (at least {(minMv / 1000).toFixed(1)} V) that won't be switched off during the update.
+    </label>
   {/if}
+{/snippet}
 
-  {#if fw === "ferrite"}
-    <section class="card" aria-label="Ferrite update file">
-      <h2>Update with the update file</h2>
-      <p class="sub">
-        Ferrite's update file (.ffw, one for both radios): the RM-08's image through the bootloader, then its SPI parts (texts,
-        logo, terminal pages, dictionary, airline table). The radio switches itself off twice:
-        Console says when to press the power key.
-      </p>
-      <Rm08FfwPick />
-      <div class="row">
-        <button class="btn primary" disabled={!R.ffwSummary || !!R.running || busy || !powerOk || !viaUsb} onclick={() => R.update(powerOk)}>
-          {R.running === "update" ? "Updating…" : `Update to Ferrite ${R.ffwSummary?.version ?? ""}`}
-        </button>
-      </div>
-      <Rm08Progress job="update" />
-      {#if R.step.update === "done"}<p class="ok" data-k="rm08-updated">Updated: Console connects to the radio again.</p>{/if}
-    </section>
-  {:else if fw === "stock"}
-    <p class="sub hint" data-k="rm08-install-link">To install Ferrite with the whole-chip backup first and its SPI parts: <a href="#/install">Install</a>. Back to stock with your backup: <a href="#/restore">Back to stock</a>.</p>
-  {/if}
-
+{#snippet binxUpdate()}
   <section class="card" aria-label="RM-08 update">
-    <h2>{fw === "stock" ? "2. Install Ferrite" : fw === "silent" ? "Update the radio waiting in its bootloader" : "Update with a .binX"}</h2>
+    <h2>{fw === "silent" ? "Update the radio waiting in its bootloader" : "Update with a .binX"}</h2>
     <p class="sub">
-      {#if fw === "stock"}
-        Choose Ferrite's .binX for the RM-08. The radio restarts into its bootloader, takes the file, then starts Ferrite.
+      {#if fw === "silent"}
+        The radio answers only as its bootloader: a .binX goes straight in. Ferrite's .binX, then install its update file
+        (.ffw) from Update once Ferrite runs, for its SPI parts; or Radtel's stock .binX.
       {:else}
-        Choose a .binX for the RM-08: a Ferrite release, or Radtel's own stock firmware file to go back to stock (from Radtel;
-        Console doesn't include it).
+        A bare .binX carries no SPI parts (texts, logo, fonts): the update file above does. For a test image, or Radtel's
+        own stock file.
       {/if}
     </p>
     <div class="row">
@@ -135,24 +97,13 @@
         </ul>
       </div>
     {/if}
-
-    {#if supply.level === "refuse"}
-      <p class="err" role="alert" data-k="rm08-supply">{supply.text}</p>
-    {:else if supply.level === "ok"}
-      <p class="sub" data-k="rm08-supply">Supply {supply.volts?.toFixed(1)} V: enough for the update.</p>
-    {:else}
-      <label class="confirm" data-k="rm08-supply">
-        <input type="checkbox" bind:checked={confirmed} aria-label="The supply gives 13.8 V" />
-        {noReading} The radio is on a 13.8 V supply (at least {(minMv / 1000).toFixed(1)} V) that won't be switched off during the update.
-      </label>
-    {/if}
-
+    {@render supplyBox(fw === "ferrite" ? "rm08-binx-supply" : "rm08-supply")}
     <div class="row">
       <button class="btn primary" disabled={!file || problems.length > 0 || busy || !powerOk || !viaUsb} onclick={() => file && rm08panel.update(file)}>
-        {rm08panel.busy === "update" ? `${verb === "Install" ? "Installing" : "Updating"}…` : `${verb}${name ? ` with ${name}` : ""}`}
+        {rm08panel.busy === "update" ? "Updating…" : `Update${name ? ` with ${name}` : ""}`}
       </button>
     </div>
-    {#if !viaUsb}<p class="sub" data-k="rm08-not-usb">The update goes over the RM-08's USB: connect it with USB to update.</p>{/if}
+    {#if !viaUsb}<p class="sub">The update goes over the RM-08's USB: connect it with USB to update.</p>{/if}
     {#if busy && rm08panel.total}
       <progress max="100" value={pct}></progress>
       <p class="sub" data-k="rm08-progress">{rm08panel.busy}: {pct}%</p>
@@ -160,9 +111,60 @@
     {#each rm08panel.lines as l, i (i)}<p class="sub line">{l}</p>{/each}
     {#if rm08panel.error}<p class="err" role="alert" data-k="rm08-error">{rm08panel.error}</p>{/if}
   </section>
+{/snippet}
 
-  {#if fw === "ferrite"}
-    <p class="sub hint">Channels and settings stay as they are through an update. A bare .binX carries no SPI parts: the update file does.</p>
+<div class="page">
+  <section class="card" aria-label="RM-08 firmware">
+    <h1>Firmware on the {model?.name ?? "RM-08"}</h1>
+    <dl class="facts">
+      <dt>Your radio</dt>
+      <dd data-k="rm08-firmware">
+        {#if fw === "ferrite"}Ferrite {mine}{:else if fw === "stock"}its stock firmware{:else if fw === "silent"}not answering: waiting in its bootloader, or off{:else}not connected{/if}
+      </dd>
+      <dt>Over</dt>
+      <dd>{radio.label || radio.usbFound?.label || "USB"}</dd>
+    </dl>
+    <p class="sub hint">
+      The RM-08 updates through Radtel's bootloader on its USB-C DATA port. The bootloader itself is never changed, so a
+      radio left in it by a failed update can always be updated again from here.
+    </p>
+  </section>
+
+  {#if fw === "ferrite" && !rm08panel.lines.length}
+    <section class="card" aria-label="Ferrite update file">
+      <h2>Update with the update file</h2>
+      <p class="sub">
+        Ferrite's update file (.ffw, one for both radios): the RM-08's image through the bootloader, then its SPI parts (texts,
+        logo, fonts, dictionary, airline table). The radio switches itself off twice: Console says when to press the power key.
+        Channels and settings stay as they are.
+      </p>
+      <Rm08FfwPick />
+      {@render supplyBox("rm08-supply")}
+      <div class="row">
+        <button class="btn primary" disabled={!R.ffwSummary || !!R.running || busy || !powerOk || !viaUsb} onclick={() => R.update(powerOk)}>
+          {R.running === "update" ? "Updating…" : `Update to Ferrite ${R.ffwSummary?.version ?? ""}`}
+        </button>
+      </div>
+      {#if !viaUsb}<p class="sub" data-k="rm08-not-usb">The update goes over the RM-08's USB: connect it with USB to update.</p>{/if}
+      <Rm08Progress job="update" />
+      {#if R.step.update === "done"}<p class="ok" data-k="rm08-updated">Updated: Console connects to the radio again.</p>{/if}
+    </section>
+    <details class="card advanced" open={!!name}>
+      <summary>Advanced: update with a bare .binX</summary>
+      {@render binxUpdate()}
+    </details>
+  {:else if fw === "silent" || busy || rm08panel.lines.length || rm08panel.error}
+    <!-- (a .binX update under way or just done keeps its card while the radio is away) -->
+    {@render binxUpdate()}
+  {:else if fw === "stock"}
+    <section class="card" aria-label="Install Ferrite">
+      <h2>Install Ferrite</h2>
+      <p class="sub" data-k="rm08-install-link">
+        This RM-08 runs its stock firmware. Ferrite goes on from the Install tab: it backs up the whole radio first (keep that
+        file: Back to stock needs it), then installs Ferrite's update file with its SPI parts.
+      </p>
+      <div class="row"><a class="btn primary" href="#/install">Go to Install</a></div>
+    </section>
   {/if}
 </div>
 
@@ -228,6 +230,13 @@
     align-items: flex-start;
     margin-top: 10px;
     cursor: pointer;
+  }
+  .advanced summary {
+    cursor: pointer;
+    color: var(--sub);
+  }
+  .advanced[open] summary {
+    margin-bottom: 10px;
   }
   progress {
     width: 100%;
