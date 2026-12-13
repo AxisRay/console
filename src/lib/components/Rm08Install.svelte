@@ -92,7 +92,7 @@
     <label class="check" data-k="rm08-install-supply"><input type="checkbox" bind:checked={supply} aria-label="The supply gives 13.8 V" /> The radio is on a 13.8 V supply (at least 11.5 V) that won't be switched off during the install.</label>
     {#if R.installBlock && R.step.install !== "done"}<p class="sub" data-k="rm08-install-block">{R.installBlock}</p>{/if}
     <div class="row">
-      <button class="btn primary" disabled={busy || !!R.installBlock || !supply} onclick={() => R.install()}>Install Ferrite</button>
+      <button class="btn primary" disabled={busy || !!R.installBlock || (!supply && !R.ferriteIn)} onclick={() => R.install()}>{R.ferriteIn ? "Finish the install (its SPI parts)" : "Install Ferrite"}</button>
     </div>
     <Rm08Progress job="install" />
     {#if R.step.install === "done"}

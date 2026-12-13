@@ -59,7 +59,8 @@ export type Picked = { name: string; bytes: Uint8Array };
 type Manifest = { ferrite?: Release; rm08_reader?: Release; rm08_restorer?: Release };
 
 /** How long Console waits for the owner to switch the radio on after a FINISH or the stamp. */
-export const POWER_MS = 180_000;
+/** How long Console waits for the owner (the power key, EXIT + BAND): a step the owner takes, not a fault, so long. */
+export const POWER_MS = 60 * 60_000;
 /** How long the radio takes to come back as its bootloader after the restorer's FINISH (no reset). */
 const BOOT_BACK_MS = 20_000;
 const MCU_BASE = 0x0800_0000;
@@ -218,6 +219,23 @@ async function rm08Fbin(b: Backup, crc32: string): Promise<Uint8Array> {
 
 export type Job = "" | "backup" | "install" | "update" | "restore";
 
+function readFlag(k: string): boolean {
+  try {
+    return sessionStorage.getItem(k) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeFlag(k: string, on: boolean) {
+  try {
+    if (on) sessionStorage.setItem(k, "1");
+    else sessionStorage.removeItem(k);
+  } catch {
+    /* private mode */
+  }
+}
+
 function readChosen(): boolean {
   try {
     return sessionStorage.getItem("rm08-chosen") === "1";
@@ -283,6 +301,8 @@ class Rm08Install {
   eraseOk = $state(false);
   /** Back to stock: Console doesn't know which radio the backup is from: the owner types this radio's ID. */
   confirmUid = $state("");
+  /** Install: Ferrite's image went in, its parts not yet (Install again goes on from there). */
+  ferriteIn = $state(readFlag("rm08-ferrite-in"));
   typedUid = $state("");
   /** The reader or the restorer, running on the radio after a step (the next one takes the radio from it). */
   private t: HidTransport | null = null;
@@ -459,6 +479,7 @@ class Rm08Install {
   }
 
   get installBlock(): string {
+    if (this.ferriteIn) return "";
     if (!this.backup || this.backupFrom === "") return "Take the whole-chip backup first, or choose one you already have (.fbin).";
     if (this.backupProblems.length) return this.backupProblems.join(" ");
     if (this.backupFrom === "taken" && !this.saved) return "Save the backup first.";
@@ -658,9 +679,23 @@ class Rm08Install {
     this.lines.push(`${what}: every packet taken.`);
   }
 
+  private setFerriteIn(on: boolean) {
+    this.ferriteIn = on;
+    writeFlag("rm08-ferrite-in", on);
+  }
+
   /** The device again (it went with the restart), up to `ms`. */
   private async reopen(ms: number): Promise<ReportPort> {
-    if (!this.again) throw new Error("This connection can't find the radio again by itself: connect it again with USB.");
+    if (!this.again) {
+      const hid = webHid();
+      if (!hid) throw new Error("This connection can't find the radio again by itself: connect it again with USB.");
+      // a page reload between steps: the RM-08 the page was granted, whenever it is on USB
+      this.again = async () => {
+        const all = (await hid.getDevices()).filter((d) => FILTERS.some((f) => f.vendorId === d.vendorId && f.productId === d.productId));
+        if (all.length !== 1) throw new Error(all.length ? "More than one RM-08 is connected." : "The RM-08 isn't on USB yet.");
+        return WebHidPort.from(hid, all[0]);
+      };
+    }
     const end = performance.now() + ms;
     let last: unknown = new Error("The radio didn't come back on USB.");
     while (performance.now() < end) {
@@ -936,6 +971,15 @@ class Rm08Install {
 
   install() {
     return this.run("install", async () => {
+      // A stop after Ferrite went in (the power key not pressed in time, the parts interrupted): its parts now,
+      // no second flash.
+      if (this.ferriteIn) {
+        this.lines.push("Ferrite is in already: its SPI parts now.");
+        await this.partsAndStamp();
+        this.setFerriteIn(false);
+        this.lines.push("Ferrite is installed with its SPI parts.");
+        return;
+      }
       const block = this.installBlock;
       if (block) throw new Error(block);
       const mcu = this.ffw!.mcu();
@@ -950,7 +994,9 @@ class Rm08Install {
       } else {
         await this.flash(await this.take(), mcu, "Ferrite");
       }
+      this.setFerriteIn(true);
       await this.partsAndStamp();
+      this.setFerriteIn(false);
       this.lines.push("Ferrite is installed with its SPI parts.");
     });
   }
