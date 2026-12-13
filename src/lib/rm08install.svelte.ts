@@ -419,9 +419,9 @@ class Rm08Install {
   }
 
   get installBlock(): string {
-    if (this.backupFrom !== "taken" || !this.backup) return "Take the whole-chip backup first.";
+    if (!this.backup || this.backupFrom === "") return "Take the whole-chip backup first, or choose one you already have (.fbin).";
     if (this.backupProblems.length) return this.backupProblems.join(" ");
-    if (!this.saved) return "Save the backup first.";
+    if (this.backupFrom === "taken" && !this.saved) return "Save the backup first.";
     if (!this.ffwSummary || !this.ffw) return this.ffwError || "No update file: choose Ferrite's .ffw.";
     if (this.leftover && !this.restorer) return "This radio's chip holds an earlier Ferrite install's data, which must be erased first, and there is no RM-08 restorer image.";
     if (this.leftover && !this.eraseOk) return "Tick the box to erase the earlier install's data first.";
@@ -444,6 +444,7 @@ class Rm08Install {
   /** The radio's report port for a bootloader job: from the image Console left running (the reader, the
    *  restorer), the connected Ferrite, or the RM-08 found without Ferrite's link (stock, its bootloader). */
   private async take(): Promise<ReportPort> {
+    if (!this.t && !rm08Firmware()) await this.findOnUsb();
     if (this.t) {
       const p = this.t.reports();
       this.t = null;
@@ -507,6 +508,30 @@ class Rm08Install {
       throw new Error(`The bootloader didn't come in ${POWER_MS / 60_000} minutes. Switch the radio off, hold EXIT and BAND, switch it on, then start again.`);
     } finally {
       this.prompt = "";
+    }
+  }
+
+  /** Nothing connected yet: the RM-08 found on the USB device the page was granted (or through the chooser) and
+   *  told apart as the Firmware page's ways know it: stock or the bootloader (radio.usbFound), or an image of ours
+   *  (Ferrite, the reader: kept for the job, which sends it 'U'). */
+  private async findOnUsb() {
+    const hid = webHid();
+    if (!hid || new URLSearchParams(location.search).has("bridge")) return;
+    radio.stopRetry();
+    let port: ReportPort;
+    try {
+      const mine = (await hid.getDevices()).filter((d) => FILTERS.some((f) => f.vendorId === d.vendorId && f.productId === d.productId));
+      port = mine.length === 1 ? await WebHidPort.from(hid, mine[0]) : await WebHidPort.request(hid);
+    } catch {
+      return;
+    }
+    try {
+      this.t = await HidTransport.open(port); // ours answered: take() hands its port over for 'U'
+      this.tIs = "";
+      this.again = port.reopen ? () => port.reopen!() : this.again;
+    } catch (e) {
+      if (e instanceof UsbOpenError && (e.firmware === "stock" || e.firmware === "silent") && e.reopen)
+        radio.usbFound = { firmware: e.firmware, label: e.label || "USB (RM-08)", open: e.reopen };
     }
   }
 

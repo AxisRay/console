@@ -13,6 +13,13 @@
   const busy = $derived(!!R.running || !!rm08panel.busy);
   let supply = $state(false);
   let images: HTMLInputElement;
+  let backupIn: HTMLInputElement;
+  async function pickBackup(e: Event) {
+    const el = e.currentTarget as HTMLInputElement;
+    const files = Array.from(el.files ?? []);
+    el.value = "";
+    if (files.length) await R.pick("backup", files);
+  }
   async function pickImages(e: Event) {
     const el = e.currentTarget as HTMLInputElement;
     const files = Array.from(el.files ?? []);
@@ -45,7 +52,20 @@
     <p class="sub">The reader goes in through the bootloader (it can't write: it has no write code), reads the MCU's flash twice and the SPI flash, checked against the radio's own CRC.</p>
     <div class="row">
       <button class="btn" class:primary={!R.backup} disabled={busy || !R.reader} onclick={() => R.backUp()}>Back up</button>
+      <button class="btn" disabled={busy} onclick={() => backupIn.click()}>Use a backup I have…</button>
+      <input bind:this={backupIn} type="file" accept=".fbin" hidden aria-label="RM-08 backup (.fbin)" onchange={pickBackup} />
     </div>
+    <p class="sub">Already backed up this radio (on stock, before Ferrite)? Choose that .fbin and go straight to Install: the radio can be on stock or waiting in its bootloader.</p>
+    {#if R.backup && R.backupFrom === "file"}
+      <dl class="facts" data-k="rm08-backup-file">
+        <dt>Backup</dt><dd>{R.backup.name}</dd>
+        <dt>Radio ID</dt><dd class="mono">{R.backup.uid || "not in the file"}</dd>
+        <dt>SPI flash</dt><dd>{R.backup.chip || kb(R.backup.spi.length)}</dd>
+      </dl>
+      {#if R.backupProblems.length}<ul class="err">{#each R.backupProblems as p, i (i)}<li>{p}</li>{/each}</ul>{/if}
+      {#if R.leftover}<p class="warn">This backup holds Ferrite's data, not stock's.</p>{/if}
+    {/if}
+    {#if R.error && R.errorAt === "restore"}<p class="err">{R.error}</p>{/if}
     <Rm08Progress job="backup" />
     {#if R.backup && R.backupFrom === "taken"}
       <dl class="facts" data-k="rm08-backup">
