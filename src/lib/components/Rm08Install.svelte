@@ -1,7 +1,7 @@
 <script lang="ts">
   // Install on an RM-08 (rm08install.svelte.ts; BACKUP-16, UPD-34): the RT-950 Pro's flow over the RM-08's USB.
-  // 1. the stock settings (on stock, read only), 2. the whole-chip backup through the reader image, saved first,
-  // 3. the update file's RM-08 entry: its .binX through the bootloader, its SPI parts once Ferrite runs.
+  // 1. the whole-chip backup through the reader image, saved first (it holds stock's settings too),
+  // 2. the update file's RM-08 entry: its .binX through the bootloader, its SPI parts once Ferrite runs.
   import { rm08install as R } from "../rm08install.svelte";
   import { rm08panel, rm08Firmware } from "../rm08panel.svelte";
   import { radio } from "../radio.svelte";
@@ -30,32 +30,21 @@
       SPI flash, and the MCU's flash with stock's menu icons) through a read-only reader image, and nothing is written until
       you have saved that backup. Then Ferrite's image goes in through Radtel's bootloader, and its SPI parts once it runs.
     </p>
-    <p class="sub">Each time the bootloader finishes, the radio switches itself off: Console says when to press its power key.</p>
+    <p class="sub">Each time the bootloader finishes, the radio switches itself off: Console says when to press its power key. On its stock firmware the radio can't start its bootloader by itself: Console asks you to hold EXIT and BAND while you switch it on.</p>
     <dl class="facts">
       <dt>Your radio</dt>
-      <dd data-k="rm08-install-radio">{R.running ? "in Console's hands for this step" : fw === "ferrite" ? "Ferrite" : fw === "stock" ? "its stock firmware" : fw === "silent" ? "not answering (its bootloader, or off)" : "not connected: connect it with USB (top bar)"}</dd>
+      <dd data-k="rm08-install-radio">{R.running ? "in Console's hands for this step" : fw === "ferrite" ? "Ferrite" : fw === "stock" ? "its stock firmware" : fw === "silent" ? "not answering (its bootloader, or off)" : "not connected (or running the reader): plug in its USB-C cable; Back up finds it"}</dd>
       <dt>Reader</dt>
       <dd>{R.reader ? R.reader.name : "none: choose ferrite-rm08-reader.binX below"}</dd>
     </dl>
   </section>
 
-  {#if fw === "stock"}
-    <section class="card" aria-label="Stock settings">
-      <h2>1. The stock settings (optional)</h2>
-      <p class="sub">With stock's own firmware, read only: the record of your radio as it came (BACKUP-15).</p>
-      <div class="row">
-        <button class="btn" disabled={busy} onclick={() => rm08panel.backup()}>{rm08panel.busy === "backup" ? "Backing up…" : "Back up stock settings"}</button>
-        {#if rm08panel.backedUp}<span class="ok">Saved {rm08panel.backedUp}</span>{/if}
-      </div>
-      {#if rm08panel.error}<p class="err">{rm08panel.error}</p>{/if}
-    </section>
-  {/if}
 
   <section class="card" aria-label="Whole-chip backup">
-    <h2>2. Back up the whole radio</h2>
+    <h2>1. Back up the whole radio</h2>
     <p class="sub">The reader goes in through the bootloader (it can't write: it has no write code), reads the MCU's flash twice and the SPI flash, checked against the radio's own CRC.</p>
     <div class="row">
-      <button class="btn" class:primary={!R.backup} disabled={busy || !R.reader || (!fw && R.step.backup !== "done")} onclick={() => R.backUp()}>Back up</button>
+      <button class="btn" class:primary={!R.backup} disabled={busy || !R.reader} onclick={() => R.backUp()}>Back up</button>
     </div>
     <Rm08Progress job="backup" />
     {#if R.backup && R.backupFrom === "taken"}
@@ -75,7 +64,7 @@
   </section>
 
   <section class="card" aria-label="Install">
-    <h2>3. Install</h2>
+    <h2>2. Install</h2>
     <Rm08FfwPick />
     {#if R.leftover}
       <label class="check"><input type="checkbox" bind:checked={R.eraseOk} aria-label="Erase the earlier install's data" /> Erase the earlier install's data first (settings, channels, logs; not calibration, the trims, the SSB patch or the parts), with the restorer image.</label>

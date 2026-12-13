@@ -9,7 +9,7 @@ import { closeWelcome, expect, noSaveDialog, onRadio, shot, test } from "./helpe
 import { ferriteDir, startRm08Bridge, type Bridges } from "./procs";
 import type { Page, TestInfo } from "@playwright/test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,7 @@ test.setTimeout(420_000);
 const root = fileURLToPath(new URL("../..", import.meta.url));
 let dir = "";
 let b: Bridges | null = null;
+let statePath = "";
 
 test.beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "ferrite-rm08-"));
@@ -45,7 +46,8 @@ async function shots(page: Page, info: TestInfo, name: string) {
 }
 
 async function open(page: Page, state: string, mode: "stock" | "ferrite", section: string) {
-  b = await startRm08Bridge(mode, join(dir, state));
+  statePath = join(dir, state);
+  b = await startRm08Bridge(mode, statePath);
   await noSaveDialog(page);
   await page.goto(`/?bridge=${encodeURIComponent(b.url)}#/${section}`);
   await closeWelcome(page);
@@ -64,7 +66,14 @@ async function images(page: Page) {
 async function backUp(page: Page, info: TestInfo, name: string): Promise<Buffer> {
   const card = page.getByRole("region", { name: "Whole-chip backup" });
   await card.getByRole("button", { name: "Back up", exact: true }).click();
-  await expect(page.locator('[data-k="rm08-power"]')).toContainText("Press its power key: it starts the reader", { timeout: 30_000 });
+  // on stock: Console asks for EXIT + BAND at power-on (stock's 'U' only switches the RM-08 off); the fake's owner does it
+  const prompt = page.locator('[data-k="rm08-power"]');
+  await expect(prompt).toContainText(/hold EXIT and BAND|Press its power key: it starts the reader/, { timeout: 30_000 });
+  if ((await prompt.textContent())?.includes("EXIT and BAND")) {
+    await shots(page, info, `${name}-keys`);
+    writeFileSync(`${statePath}.keys`, "");
+  }
+  await expect(prompt).toContainText("Press its power key: it starts the reader", { timeout: 120_000 });
   await shots(page, info, `${name}-power`);
   await expect(card.locator('[data-k="rm08-backup"]')).toBeVisible({ timeout: 240_000 });
   await expect(card.locator('[data-k="rm08-backup"]')).toContainText("R28JM FS305");

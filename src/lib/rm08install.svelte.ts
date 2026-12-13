@@ -50,6 +50,7 @@ import { rm08Firmware } from "./rm08panel.svelte";
 import { updateRm08 } from "./rm08usb";
 import { appFetch } from "./appfetch";
 import { HidTransport, UsbOpenError, type ReportPort } from "./transport/hidpipe";
+import { FILTERS, WebHidPort, webHid } from "./transport/webhid";
 import { sleep, type Transport } from "./transport/types";
 import { FDUMP_RESULT_RE, PROMPT_RE } from "./readerLines";
 import type { Release } from "./install.svelte";
@@ -451,12 +452,120 @@ class Rm08Install {
       return p;
     }
     const fw = rm08Firmware();
+    // Stock's 'U' switches the RM-08 off (its next start is stock again): the bootloader is the owner's, EXIT + BAND
+    // held at power-on.
+    if (fw === "stock" && radio.usbFound) return this.bootloaderByKeys(radio.usbFound.open);
     const p = fw === "ferrite" ? radio.takeUsbForUpdate() : fw && radio.usbFound ? await radio.usbFound.open() : null;
     if (!p) throw new Error("Connect the RM-08 with USB first (the top bar's USB, or the welcome's).");
     radio.error = ""; // "runs its stock firmware": known, and this job is what to do about it
     if (fw !== "ferrite") radio.usbFound = null;
     this.again = p.reopen ? () => p.reopen!() : null;
     return p;
+  }
+
+  /** The RM-08 on stock: the owner switches it off, then on with EXIT and BAND held; Console waits for a device that
+   *  doesn't answer the handshake (the bootloader) and hands its port over. */
+  private async bootloaderByKeys(open: () => Promise<ReportPort>): Promise<ReportPort> {
+    radio.usbFound = null;
+    radio.error = "";
+    this.prompt =
+      "The radio runs its stock firmware, which can't hand over to the bootloader by itself. Switch the radio off. Then hold EXIT and BAND on the front panel, switch it on, and keep holding both until Console says it found the bootloader.";
+    this.message = "Waiting for the bootloader (EXIT + BAND at power-on)…";
+    const end = performance.now() + POWER_MS;
+    let next = open; // the device as its last opening found it (it comes back as a new device after each start)
+    try {
+      while (performance.now() < end) {
+        let p: ReportPort;
+        try {
+          p = await next();
+        } catch {
+          await sleep(500); // off, or not back on USB yet
+          continue;
+        }
+        let t: HidTransport | null = null;
+        try {
+          t = await HidTransport.open(p);
+        } catch (e) {
+          if (!(e instanceof UsbOpenError)) {
+            await sleep(500); // the device went while Console asked (the owner switched it off)
+            continue;
+          }
+          if (e.reopen) next = e.reopen;
+          if (e.firmware === "silent") {
+            this.prompt = "";
+            this.lines.push("The bootloader is waiting (EXIT + BAND at power-on): you can let go of the keys.");
+            const port = await next();
+            this.again = port.reopen ? () => port.reopen!() : next;
+            return port;
+          }
+          await sleep(1500); // still on stock: the owner hasn't switched it off yet
+          continue;
+        }
+        await t.close().catch(() => {});
+        throw new Error("Ferrite answered on USB, not the bootloader: start again from the Firmware page.");
+      }
+      throw new Error(`The bootloader didn't come in ${POWER_MS / 60_000} minutes. Switch the radio off, hold EXIT and BAND, switch it on, then start again.`);
+    } finally {
+      this.prompt = "";
+    }
+  }
+
+  /** BACKUP-16.1: an image of ours already running (the reader or the restorer, left by an earlier try or a page
+   *  reload), found on the USB device the page was granted (or through the chooser) and kept for this job. False
+   *  when the radio is something else (Ferrite, stock, its bootloader): the job puts the image in as usual. */
+  private async findRunning(want: "reader" | "restorer"): Promise<boolean> {
+    // known already (Ferrite, stock, the bootloader), or the development bridge (no WebHID device of its own)
+    if (this.t || rm08Firmware() || new URLSearchParams(location.search).has("bridge")) return false;
+    const hid = webHid();
+    if (!hid) return false;
+    radio.stopRetry();
+    let port: ReportPort;
+    try {
+      const mine = (await hid.getDevices()).filter((d) => FILTERS.some((f) => f.vendorId === d.vendorId && f.productId === d.productId));
+      port = mine.length === 1 ? await WebHidPort.from(hid, mine[0]) : await WebHidPort.request(hid);
+    } catch {
+      return false;
+    }
+    let t: HidTransport;
+    try {
+      t = await HidTransport.open(port);
+    } catch (e) {
+      // stock or the bootloader: the Firmware page's ways (take) know it from here
+      if (e instanceof UsbOpenError && (e.firmware === "stock" || e.firmware === "silent") && e.reopen)
+        radio.usbFound = { firmware: e.firmware, label: e.label || "USB (RM-08)", open: e.reopen };
+      return false;
+    }
+    let found = false;
+    try {
+      if (want === "reader") {
+        const c = new Console(t);
+        c.text = "";
+        await c.write("\r");
+        await c.idle(400);
+        found = PROMPT_RE.test(c.text) || c.text.trimEnd().endsWith(">") ? (await c.command("help")).includes("fdump <addr> <len>") : false;
+      } else {
+        const link = new Link(t);
+        await link.open();
+        try {
+          found = (await link.ask(STOCK_RESTORE, new Uint8Array([OP_START]), 1500)).status === 0;
+        } catch {
+          found = false;
+        } finally {
+          link.close();
+        }
+      }
+    } catch {
+      found = false;
+    }
+    if (!found) {
+      await t.close().catch(() => {});
+      return false;
+    }
+    this.t = t;
+    this.tIs = want;
+    this.again = port.reopen ? () => port.reopen!() : this.again;
+    this.lines.push(`The ${want} is running on the radio already: Console goes on from it.`);
+    return true;
   }
 
   /** A .binX through the bootloader: 'U' first when the radio answers, else straight to the bootloader. The port is
@@ -559,7 +668,7 @@ class Rm08Install {
       this.backupFrom = "";
       this.saved = this.downloaded = false;
       this.savedAs = "";
-      if (this.tIs !== "reader") {
+      if (this.tIs !== "reader" && !(await this.findRunning("reader"))) {
         const port = await this.take();
         await this.flash(port, this.reader.bytes, "the reader");
         this.t = await this.powerOn("the reader");
@@ -860,7 +969,7 @@ class Rm08Install {
 
   /** The restorer running (put in through the bootloader unless it already runs), its START answer. */
   private async restorerSession(): Promise<{ link: Link; start: NonNullable<ReturnType<typeof restoreStart>> }> {
-    if (this.tIs !== "restorer") {
+    if (this.tIs !== "restorer" && !(await this.findRunning("restorer"))) {
       const port = await this.take();
       await this.flash(port, this.restorer!.bytes, "the restorer");
       this.t = await this.powerOn("the restorer");

@@ -114,8 +114,18 @@ export class HidLink {
     if (f === "ferrite") return;
     if (f === "stock") {
       const leave = Rm08Task.leave_cps();
-      await this.run(leave).catch(() => {});
+      let left = true;
+      await this.run(leave).catch(() => {
+        left = false;
+      });
       leave.free();
+      // The RM-08's bootloader answers the app's handshake as stock does (an empty ACK), then refuses stock's version
+      // request (seen on the bench, Dec 11, 2026, started with EXIT + BAND held): it waits for an update.
+      if (!left)
+        throw new UsbOpenError(
+          "silent",
+          "The RM-08 answered as its bootloader does: it waits for an update (Firmware can update it).",
+        );
     }
     if (f === "stock")
       throw new UsbOpenError(f, "This RM-08 runs its stock firmware: Ferrite's link isn't there. Install Ferrite first (Firmware).");

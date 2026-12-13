@@ -248,6 +248,14 @@ class FakeRM08:
             self.log("fake RM-08: a bad report")
             self.reply(HANDSHAKE if self.mode != "bootloader" else 0, E_WRITE if self.mode != "bootloader" else E_DATA)
             return
+        # The owner switched the stock radio off and on with EXIT + BAND held (the test makes "<state>.keys"): the
+        # bootloader waits for an update.
+        keys = self.state_path and self.state_path + ".keys"
+        if self.mode == "stock" and keys and os.path.exists(keys):
+            os.remove(keys)
+            self._record({"owner": "exit+band at power-on"})
+            self._go("bootloader")
+            return
         getattr(self, "_" + self.mode)(*f)
 
     def _go(self, mode, off=False):
@@ -320,8 +328,10 @@ class FakeRM08:
                 self.cps = 3
                 self.reply(cmd, ACK, bytes(range(32)))
             elif cmd == CPS_TO_BOOT:
+                # stock's 'U' on the RM-08: ACK, then the radio switches itself off and starts stock again (its
+                # bootloader only with EXIT + BAND held at power-on)
                 self.reply(cmd, ACK)
-                self._go("bootloader")
+                self._go("stock", off=True)
             else:
                 self.reply(cmd, E_ADDRESS)
         elif cmd == CPS_READ:
@@ -336,7 +346,12 @@ class FakeRM08:
 
     def _bootloader(self, cmd, arg, data):
         if cmd == HANDSHAKE and data == APP_HELLO:
-            return  # the bootloader doesn't answer the app's handshake
+            # as on the bench (Dec 11, 2026): an empty ACK, as stock's app gives; stock's version request it refuses
+            self.reply(HANDSHAKE, ACK)
+            return
+        if cmd == CPS_VERSION:
+            self.reply(cmd, E_ADDRESS)
+            return
         if cmd == HANDSHAKE:
             self.reply(cmd, ACK if data == BOOT_HELLO else E_HANDSHAKE)
         elif cmd == BL_COUNT:
@@ -383,7 +398,9 @@ def self_test():
     f.from_host(encode(CPS_TO_BOOT, 0, b"", 0xFF))
     assert decode(out.pop())[1] == ACK and f.mode == "bootloader"
     f.from_host(encode(HANDSHAKE, 0, APP_HELLO, 0xFF))
-    assert not out
+    assert decode(out.pop()) == (HANDSHAKE, ACK, b"")  # stock's empty ACK, as on the bench
+    f.from_host(encode(CPS_VERSION, 0, b"", 0xFF))
+    assert decode(out.pop())[1] != ACK  # stock's version request refused: the bootloader
     s = FakeRM08(out.append, link.extend, mode="stock")
     for cmd, data in ((HANDSHAKE, APP_HELLO), (CPS_VERSION, b""), (CPS_SESSION, b"")):
         s.from_host(encode(cmd, 0, data, 0xFF))
