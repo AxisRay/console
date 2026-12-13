@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RadioChoice from "../components/RadioChoice.svelte";
   import NotOnThisRadio from "../components/NotOnThisRadio.svelte";
   import Rm08Restore from "../components/Rm08Restore.svelte";
   import { radio as rm08Radio } from "../radio.svelte";
@@ -36,7 +37,8 @@
   const left = $derived(eta.left(I.done, I.total));
 </script>
 
-{#if rm08Radio.shownModel?.id === RM08 || (!rm08Radio.shownModel && rm08install.holds)}
+<RadioChoice />
+{#if rm08Radio.shownModel?.id === RM08 || (!rm08Radio.shownModel && (rm08install.holds || rm08install.chosen))}
 <Rm08Restore />
 {:else}
 <NotOnThisRadio

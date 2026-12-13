@@ -109,6 +109,21 @@ class Console {
     };
   }
 
+  /** Until nothing has come for `gap` ms (at most 2 s), what came dropped. */
+  async quiet(gap: number) {
+    const end = performance.now() + 2000;
+    let last = this.text.length;
+    let since = performance.now();
+    while (performance.now() < end && performance.now() - since < gap) {
+      await sleep(50);
+      if (this.text.length !== last) {
+        last = this.text.length;
+        since = performance.now();
+      }
+    }
+    this.text = "";
+  }
+
   idle(ms: number) {
     return new Promise<void>((ok) => {
       this.wake = ok;
@@ -134,9 +149,13 @@ class Console {
 
   /** A line and its answer up to the next prompt. */
   async command(line: string, ms = 5000): Promise<string> {
+    // What an earlier line left (a prompt still on its way) let go by first, as tools/rm08.py's quiet(); then the
+    // answer counts from this line's echo.
+    await this.quiet(200);
     this.text = "";
     await this.write(`${line}\r`);
-    const m = await this.waitFor(/\r?\n> $/, ms);
+    const esc = line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const m = await this.waitFor(new RegExp(`${esc}[\\s\\S]*\\r?\\n> $`), ms);
     if (!m) throw new Error(`The reader didn't answer \`${line}\`.`);
     return this.text;
   }
@@ -199,8 +218,29 @@ async function rm08Fbin(b: Backup, crc32: string): Promise<Uint8Array> {
 
 export type Job = "" | "backup" | "install" | "update" | "restore";
 
+function readChosen(): boolean {
+  try {
+    return sessionStorage.getItem("rm08-chosen") === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** The radio the Install, Update and Back to stock pages are for while none is connected. */
+export function chooseRm08(on: boolean) {
+  rm08install.chosen = on;
+  try {
+    if (on) sessionStorage.setItem("rm08-chosen", "1");
+    else sessionStorage.removeItem("rm08-chosen");
+  } catch {
+    /* private mode: for this page load */
+  }
+}
+
 class Rm08Install {
   private loaded = false;
+  /** The owner said the radio is an RM-08 (nothing connected tells Console: off, or waiting in its bootloader). */
+  chosen = $state(readChosen());
   // ---- the files ----
   reader = $state<Picked | null>(null);
   restorer = $state<Picked | null>(null);
@@ -564,10 +604,17 @@ class Rm08Install {
     try {
       if (want === "reader") {
         const c = new Console(t);
-        c.text = "";
-        await c.write("\r");
-        await c.idle(400);
-        found = PROMPT_RE.test(c.text) || c.text.trimEnd().endsWith(">") ? (await c.command("help")).includes("fdump <addr> <len>") : false;
+        // Enter until the reader's prompt answers (as readerPrompt, for 3 s: Ferrite has no such prompt)
+        let prompt = false;
+        const until = performance.now() + 3000;
+        while (!prompt && performance.now() < until) {
+          c.text = "";
+          await c.write("\r");
+          await sleep(300);
+          prompt = PROMPT_RE.test(c.text) || c.text.trimEnd().endsWith(">");
+        }
+        found = prompt ? (await c.command("help")).includes("fdump <addr> <len>") : false;
+        debugLog(`rm08 findRunning reader: prompt ${prompt}, found ${found}`);
       } else {
         const link = new Link(t);
         await link.open();
@@ -579,7 +626,8 @@ class Rm08Install {
           link.close();
         }
       }
-    } catch {
+    } catch (e) {
+      debugLog(`rm08 findRunning ${want}: ${(e as Error).message}`);
       found = false;
     }
     if (!found) {
@@ -646,9 +694,11 @@ class Rm08Install {
           this.prompt = "";
           return t;
         } catch (e) {
-          if (!(e instanceof UsbOpenError)) throw e;
-          if (e.firmware === "stock") throw new Error(`The radio started its stock firmware, not ${what}.`);
-          await sleep(500); // off, or not up yet
+          // The device that went with the restart (the browser hasn't dropped it yet: "Failed to write the
+          // report"), off, or not up yet: try again. Only stock answering ends the wait.
+          if (e instanceof UsbOpenError && e.firmware === "stock") throw new Error(`The radio started its stock firmware, not ${what}.`);
+          await p.close().catch(() => {});
+          await sleep(500);
         }
       }
       throw new Error(`The radio didn't start ${what} in ${POWER_MS / 60_000} minutes. Switch it on, then start again.`);
@@ -1103,12 +1153,15 @@ class Rm08Install {
     const end = performance.now() + POWER_MS;
     while (performance.now() < end) {
       const p = await this.reopen(Math.max(1000, end - performance.now()));
+      let t: HidTransport | null = null;
       try {
-        const t = await HidTransport.open(p);
-        await t.close();
-        throw new Error("Ferrite answered, not the stock firmware: start Back to stock again.");
+        t = await HidTransport.open(p);
       } catch (e) {
-        if (!(e instanceof UsbOpenError)) throw e;
+        if (!(e instanceof UsbOpenError)) {
+          await p.close().catch(() => {});
+          await sleep(500); // the device that went with the restart, or not up yet
+          continue;
+        }
         if (e.firmware === "stock") {
           this.prompt = "";
           await this.release(false);
@@ -1117,7 +1170,10 @@ class Rm08Install {
           return;
         }
         await sleep(500);
+        continue;
       }
+      await t.close().catch(() => {});
+      throw new Error("Ferrite answered, not the stock firmware: start Back to stock again.");
     }
     throw new Error("Stock's firmware is in, but the radio didn't answer as stock. Switch it on and check its screen.");
   }
