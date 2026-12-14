@@ -210,6 +210,11 @@ const UID_DIGITS: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// it isn't one.
 pub fn uid_key(s: &str) -> Option<String> {
     let k: String = s.chars().filter(|c| !c.is_whitespace() && *c != '-').map(|c| c.to_ascii_uppercase()).collect();
+    // the reader's `sys` form, 24 hex digits (Ferrite's tools/rm08.py writes it in a .fbin): the same ID
+    if k.len() == 24 && k.bytes().all(|c| c.is_ascii_hexdigit()) {
+        let w = parse_uid(&format!(" uid {k}"))?;
+        return uid_key(&uid_text(w));
+    }
     (k.len() == 20 && k.bytes().all(|c| UID_DIGITS.contains(&c))).then_some(k)
 }
 
@@ -1063,6 +1068,14 @@ pub fn restore_payload(code: u8) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    /// A .fbin from Ferrite's tools/rm08.py names the radio by the reader's 24 hex digits; Console's by About's
+    /// 20: the same radio either way (the RM-08 on the bench, Dec 13, 2026).
+    #[test]
+    fn uid_in_the_readers_hex_is_the_same_id() {
+        assert_eq!(uid_key("F53824691411441D23891640").as_deref(), Some("D4J3HX8X8G8H8G0PH4HG"));
+        assert_eq!(uid_key("D4J3H X8X8G 8H8G0 PH4HG").as_deref(), Some("D4J3HX8X8G8H8G0PH4HG"));
+    }
+
     use super::*;
     use crate::firmware::{MODEL_OFF, MODEL_OFF_BOOT, MODEL_TAG};
 

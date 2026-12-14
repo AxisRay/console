@@ -219,6 +219,17 @@ async function rm08Fbin(b: Backup, crc32: string): Promise<Uint8Array> {
 
 export type Job = "" | "backup" | "install" | "update" | "restore";
 
+/** The running Ferrite isn't the update file's version: its parts would be another build's (UPD-22). */
+class OtherBuild extends Error {
+  readonly have: string;
+  readonly want: string;
+  constructor(have: string, want: string) {
+    super(`The radio runs Ferrite ${have}, the update file is ${want}: the parts would be another build's, which Ferrite doesn't read. Update its firmware first.`);
+    this.have = have;
+    this.want = want;
+  }
+}
+
 function readFlag(k: string): boolean {
   try {
     return sessionStorage.getItem(k) === "1";
@@ -700,7 +711,22 @@ class Rm08Install {
     let last: unknown = new Error("The radio didn't come back on USB.");
     while (performance.now() < end) {
       try {
-        return await this.again();
+        // an opening of a device that went meanwhile (stock's start shows the device, drops it a second later and
+        // shows it again) may never settle: each try has 5 s
+        const again = this.again;
+        return await new Promise<ReportPort>((ok, no) => {
+          const timer = setTimeout(() => no(new Error("The RM-08's USB device didn't open.")), 5000);
+          again().then(
+            (p) => {
+              clearTimeout(timer);
+              ok(p);
+            },
+            (e) => {
+              clearTimeout(timer);
+              no(e);
+            },
+          );
+        });
       } catch (e) {
         last = e;
         await sleep(500);
@@ -975,7 +1001,15 @@ class Rm08Install {
       // no second flash.
       if (this.ferriteIn) {
         this.lines.push("Ferrite is in already: its SPI parts now.");
-        await this.partsAndStamp();
+        try {
+          await this.partsAndStamp();
+        } catch (e) {
+          if (!(e instanceof OtherBuild)) throw e;
+          // another version's Ferrite runs (not this file's): the file's firmware first, then its parts
+          this.lines.push(`The radio runs Ferrite ${e.have}, the update file is ${e.want}: its firmware first.`);
+          await this.flash(await this.take(), this.ffw!.mcu(), "Ferrite");
+          await this.partsAndStamp();
+        }
         this.setFerriteIn(false);
         this.lines.push("Ferrite is installed with its SPI parts.");
         return;
@@ -1018,8 +1052,17 @@ class Rm08Install {
     const link = new Link(t);
     try {
       await link.open();
-      const h = await link.hello();
+      const h = await this.helloSoon(link);
       if (h.model !== RM08) throw new Error(`The radio on USB says it is radio ${h.model}, not an RM-08: its parts weren't written.`);
+      // UPD-22: a part is read only by its own build: another version's firmware would find none of them
+      const want = (this.ffwSummary?.version ?? "").replace(/^v/, "");
+      const have = (h.firmware ?? "").replace(/^v/, "");
+      if (want && have && want !== have) {
+        link.close();
+        this.t = t; // the job goes on from this session: its 'U', then the update file's firmware
+        this.tIs = "";
+        throw new OtherBuild(have, want);
+      }
       if (!this.ffw!.is_empty()) {
         this.message = "Writing the SPI parts…";
         await writeParts(
@@ -1048,7 +1091,7 @@ class Rm08Install {
     const l2 = new Link(t2);
     try {
       await l2.open();
-      const h = await l2.hello();
+      const h = await this.helloSoon(l2);
       if (h.layouts && h.layouts.chip !== h.layouts.firmware) throw new Error(`Ferrite started with its data in layout ${h.layouts.chip}: open Finish the update.`);
     } finally {
       l2.close();
@@ -1056,6 +1099,19 @@ class Rm08Install {
     const p2 = t2.reports();
     await p2.close().catch(() => {});
     await this.handBack(p2);
+  }
+
+  /** HELLO, asked again while Ferrite is still starting (its first start after new parts takes longer), up to 20 s. */
+  private async helloSoon(link: Link) {
+    const end = performance.now() + 20_000;
+    for (;;) {
+      try {
+        return await link.hello();
+      } catch (e) {
+        if (performance.now() > end) throw e;
+        await sleep(1000);
+      }
+    }
   }
 
   /** The session Console took for the job (`radio.takeUsbForUpdate`), given up: the bar no longer says the update
@@ -1203,6 +1259,7 @@ class Rm08Install {
       try {
         t = await HidTransport.open(p);
       } catch (e) {
+        debugLog(`rm08 stockOn: ${e instanceof UsbOpenError ? e.firmware : "other"}: ${(e as Error).message}`);
         if (!(e instanceof UsbOpenError)) {
           await p.close().catch(() => {});
           await sleep(500); // the device that went with the restart, or not up yet

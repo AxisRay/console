@@ -73,7 +73,11 @@ async function again(port: ReportPort, ms: number): Promise<ReportPort> {
   while (performance.now() < end) {
     await sleep(500);
     try {
-      return await port.reopen();
+      // a device that went while it opened may never settle: 5 s a try
+      return await Promise.race([
+        port.reopen(),
+        new Promise<never>((_, no) => setTimeout(() => no(new Error("The RM-08's USB device didn't open.")), 5000)),
+      ]);
     } catch (e) {
       last = e;
     }
