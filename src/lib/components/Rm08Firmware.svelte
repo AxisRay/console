@@ -1,15 +1,16 @@
 <script lang="ts">
   // The Firmware page on an RM-08 (rm08panel.svelte.ts): its updates take a .binX through Radtel's USB bootloader,
-  // not the RT-950 Pro's .ffw over the cable. Connected on Ferrite: the update ('U', then the bootloader). On its
-  // stock firmware: a pointer to Install (the whole-chip backup, then the update file with its parts); one place to
-  // install from. Silent (its bootloader): a .binX straight in. A bare .binX on Ferrite is under Advanced.
+  // not the RT-950 Pro's .ffw over the cable. Connected on Ferrite: the update wizard (Rm08Wizard.svelte: the update
+  // file, 'U', the bootloader, its parts). On its stock firmware: the install wizard (the whole-chip backup first); one
+  // place to install from. Silent (its bootloader): Console asks what it should get (Rm08BootChoice.svelte); nothing
+  // starts by itself. A bare .binX is under Advanced.
   import { rm08panel, rm08Firmware } from "../rm08panel.svelte";
   import { radio } from "../radio.svelte";
   import { binxProblems, loadCore } from "../core";
   import { supplyCheck } from "../batteryGuard";
   import { rm08install as R } from "../rm08install.svelte";
-  import Rm08FfwPick from "./Rm08FfwPick.svelte";
-  import Rm08Progress from "./Rm08Progress.svelte";
+  import Rm08BootChoice from "./Rm08BootChoice.svelte";
+  import { rm08wizard } from "../rm08wizard.svelte";
 
   void R.load();
 
@@ -130,40 +131,39 @@
     </p>
   </section>
 
-  {#if fw === "ferrite" && !rm08panel.lines.length}
+  {#if fw === "ferrite"}
     <section class="card" aria-label="Ferrite update file">
-      <h2>Update with the update file</h2>
+      <h2>Update Ferrite</h2>
       <p class="sub">
         Ferrite's update file (.ffw, one for both radios): the RM-08's image through the bootloader, then its SPI parts (texts,
-        logo, fonts, dictionary, airline table). The radio switches itself off twice: Console says when to press the power key.
-        Channels and settings stay as they are.
+        logo, fonts, dictionary, airline table). Channels and settings stay as they are. Console walks you through it.
       </p>
-      <Rm08FfwPick />
-      {@render supplyBox("rm08-supply")}
       <div class="row">
-        <button class="btn primary" disabled={!R.ffwSummary || !!R.running || busy || !powerOk || !viaUsb} onclick={() => R.update(powerOk)}>
-          {R.running === "update" ? "Updating…" : `Update to Ferrite ${R.ffwSummary?.version ?? ""}`}
-        </button>
+        <button class="btn primary" disabled={busy || !!R.running || !viaUsb} onclick={() => rm08wizard.start("update")}>{R.step.update !== "idle" && R.step.update !== "done" ? "Continue the update…" : "Update Ferrite…"}</button>
       </div>
       {#if !viaUsb}<p class="sub" data-k="rm08-not-usb">The update goes over the RM-08's USB: connect it with USB to update.</p>{/if}
-      <Rm08Progress job="update" />
-      {#if R.step.update === "done"}<p class="ok" data-k="rm08-updated">Updated: Console connects to the radio again.</p>{/if}
     </section>
-    <details class="card advanced" open={!!name}>
+    <details class="card advanced" open={!!name || !!rm08panel.lines.length}>
       <summary>Advanced: update with a bare .binX</summary>
       {@render binxUpdate()}
     </details>
-  {:else if fw === "silent" || busy || rm08panel.lines.length || rm08panel.error}
+  {:else if fw === "silent"}
+    <section class="card" aria-label="Radio in its bootloader"><Rm08BootChoice /></section>
+    <details class="card advanced" open={!!name || busy || !!rm08panel.lines.length || !!rm08panel.error}>
+      <summary>Advanced: send a bare .binX to the bootloader</summary>
+      {@render binxUpdate()}
+    </details>
+  {:else if busy || rm08panel.lines.length || rm08panel.error}
     <!-- (a .binX update under way or just done keeps its card while the radio is away) -->
     {@render binxUpdate()}
   {:else if fw === "stock"}
     <section class="card" aria-label="Install Ferrite">
       <h2>Install Ferrite</h2>
       <p class="sub" data-k="rm08-install-link">
-        This RM-08 runs its stock firmware. Ferrite goes on from the Install tab: it backs up the whole radio first (keep that
-        file: Back to stock needs it), then installs Ferrite's update file with its SPI parts.
+        This RM-08 runs its stock firmware. Install backs up the whole radio first (keep that file: Back to stock needs it),
+        then installs Ferrite's update file with its SPI parts.
       </p>
-      <div class="row"><a class="btn primary" href="#/install">Go to Install</a></div>
+      <div class="row"><button class="btn primary" onclick={() => rm08wizard.start("install")}>Install Ferrite…</button></div>
     </section>
   {/if}
 </div>
@@ -216,9 +216,6 @@
   }
   .fname {
     font-family: var(--mono, monospace);
-  }
-  .ok {
-    color: var(--green);
   }
   .err {
     color: var(--red);

@@ -4,6 +4,7 @@
   import { firmware } from "../firmware.svelte";
   import { migrate } from "../migrate.svelte";
   import { rm08panel } from "../rm08panel.svelte";
+  import { rm08install } from "../rm08install.svelte";
   import type { TransportKind } from "../transport";
   import { bridgeEnabled, bridgeUrl } from "../transport/bridge";
   import { DEV_TOOLS } from "../devtools";
@@ -25,6 +26,9 @@
       : "",
   );
   let pin = $state("");
+  /** An RM-08 job (install, update, back to stock) holds the radio: no connection may start or stop meanwhile. */
+  const held = $derived(!!rm08install.running);
+  const heldWhy = "Console is working on the RM-08 (its install, update or Back to stock): wait until it is done";
   const themeIcon = $derived(theme.mode === "auto" ? "◐" : theme.mode === "light" ? "☀" : "☾");
   const themeName = $derived(theme.mode === "auto" ? `Auto (${theme.shown})` : theme.mode === "light" ? "Light" : "Dark");
 
@@ -39,8 +43,9 @@
       return radio.notAnswering
         ? { dot: "bad", text: `${radio.label}: the radio isn't answering` }
         : { dot: "ok", text: `Connected: ${radio.label}` };
+    if (held) return { dot: "busy", text: "Console is working on the RM-08" };
     if (radio.usbFound)
-      return { dot: "bad", text: radio.usbFound.firmware === "stock" ? "RM-08 on its stock firmware (USB): see Firmware" : "RM-08 not answering over USB: see Firmware" };
+      return { dot: "bad", text: radio.usbFound.firmware === "stock" ? "RM-08 on its stock firmware (USB): see Firmware" : "RM-08 waiting in its bootloader, or not answering (USB): see Firmware" };
     return { dot: "off", text: "Disconnected" };
   });
 
@@ -100,13 +105,13 @@
         <button
           class="btn"
           class:primary={b.kind === "cable"}
-          disabled={avail[b.kind] !== true}
-          title={avail[b.kind] === true ? b.how : String(avail[b.kind])}
+          disabled={avail[b.kind] !== true || held}
+          title={held ? heldWhy : avail[b.kind] === true ? b.how : String(avail[b.kind])}
           onclick={() => radio.connect(b.kind)}>{b.name}</button
         >
       {/each}
       {#if bridge}
-        <button class="btn" title={`Development bridge: ${bridgeUrl()} (tools/bridge.py)`} onclick={() => radio.connectBridge()}>Bridge</button>
+        <button class="btn" disabled={held} title={held ? heldWhy : `Development bridge: ${bridgeUrl()} (tools/bridge.py)`} onclick={() => radio.connectBridge()}>Bridge</button>
       {/if}
     {:else if radio.phase === "pin"}
       <form class="pin" onsubmit={sendPin}>
@@ -118,8 +123,8 @@
     {:else}
       <button
         class="btn"
-        disabled={firmware.running || migrate.running || !!rm08panel.busy}
-        title={firmware.running || migrate.running ? `${migrate.running ? "Finish the update" : "Firmware Update"} is using the cable: wait until it is done` : undefined}
+        disabled={firmware.running || migrate.running || !!rm08panel.busy || held}
+        title={held ? heldWhy : firmware.running || migrate.running ? `${migrate.running ? "Finish the update" : "Firmware Update"} is using the cable: wait until it is done` : undefined}
         onclick={() => radio.disconnect()}>Disconnect</button
       >
     {/if}

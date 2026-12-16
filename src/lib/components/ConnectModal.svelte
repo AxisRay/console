@@ -9,6 +9,8 @@
   import NativePicker from "./NativePicker.svelte";
   import { picker } from "../picker.svelte";
   import { isTauri } from "../transport/native";
+  import { rm08wizard } from "../rm08wizard.svelte";
+  import Rm08BootChoice from "./Rm08BootChoice.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -38,10 +40,18 @@
     onclose();
   }
 
-  /** An RM-08 found over USB without Ferrite: its options are on the Firmware page. */
-  function toFirmware() {
+  /** An RM-08 on its stock firmware: the install wizard (it backs the radio up first; nothing starts by itself). */
+  function rm08Install() {
     radio.error = "";
-    location.hash = "#/firmware";
+    location.hash = "#/install";
+    rm08wizard.start("install");
+    onclose();
+  }
+
+  /** The bootloader's choice made: its wizard opens (at its first step). */
+  function picked() {
+    radio.error = "";
+    location.hash = rm08wizard.kind === "update" ? "#/firmware" : rm08wizard.kind === "restore" ? "#/restore" : "#/install";
     onclose();
   }
 
@@ -86,11 +96,12 @@
         <div class="found" role="alert" data-k="usb-found">
           {#if radio.usbFound.firmware === "stock"}
             <p><strong>This RM-08 runs its stock firmware.</strong> Console let it go from the programming mode the connection put it in.</p>
-            <p>On the Firmware page: back up its stock settings, then install Ferrite.</p>
+            <p>Install backs up the whole radio first, then installs Ferrite. Nothing is written until you start a step.</p>
+            <button class="btn primary" onclick={rm08Install}>Install Ferrite…</button>
           {:else}
-            <p><strong>The RM-08 didn't answer over USB.</strong> Is it on? A radio waiting in its bootloader (a blank screen after a failed update) doesn't answer: the Firmware page can update it.</p>
+            <Rm08BootChoice onpick={picked} />
+            <p class="sub">Is the radio off? Switch it on and connect again.</p>
           {/if}
-          <button class="btn primary" onclick={toFirmware}>Open Firmware</button>
         </div>
       {:else if radio.error}
         <div class="err" role="alert">

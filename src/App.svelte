@@ -2,6 +2,9 @@
   import { debugLines } from "./lib/debuglog";
   import { rm08panel } from "./lib/rm08panel.svelte";
   import { rm08install } from "./lib/rm08install.svelte";
+  import { rm08wizard } from "./lib/rm08wizard.svelte";
+  import Rm08Wizard from "./lib/components/Rm08Wizard.svelte";
+  import { armAudio } from "./lib/attention";
   import { untrack } from "svelte";
   // The shell: the sidebar (the jobs, then More), the connection bar,
   // and the page. Pages by hash (#/live, #/about, ...) so a reload stays put.
@@ -152,6 +155,11 @@
     return () => window.removeEventListener("pagehide", off);
   });
 
+  // The RM-08's wizard prompts with a beep: audio unlocks on the page's first gesture.
+  armAudio();
+  // While an RM-08 job holds the radio, Console stays on its page (the wizard covers the rest).
+  route.hold = () => !!rm08install.running;
+
   loadCore().catch((e) => (coreError = `The core didn't load: ${e.message}`));
 
   // ?demo connects the demo radio at once; ?demo&press=MENU,DOWN then presses keys (NAME:long for a long one), one
@@ -175,14 +183,16 @@
 
 
   // The welcome (ConnectModal) on every visit, until a radio connects or the visitor closes it.
-  let welcome = $state(!params.has("demo") && location.hash !== "#install");
+  // (Not over an RM-08 wizard a reload came back into.)
+  let welcome = $state(!params.has("demo") && location.hash !== "#install" && !rm08wizard.open);
   let closedByConnect = false;
   $effect(() => {
     const up = radio.phase === "connected" || radio.phase === "outdated" || radio.phase === "updating";
     // Closed as soon as the port or radio is open (Live View says "Connecting…" meanwhile); a connect that then
     // fails before it's up brings the welcome back with the error.
     if (up) closedByConnect = false;
-    if (welcome && (up || (radio.phase === "connecting" && radio.opened))) {
+    if (welcome && rm08wizard.open) welcome = false;
+    else if (welcome && (up || (radio.phase === "connecting" && radio.opened))) {
       welcome = false;
       closedByConnect = !up;
     } else if (closedByConnect && radio.phase === "idle" && radio.error) {
@@ -301,6 +311,9 @@
     <button class="x" aria-label="Dismiss" onclick={() => (satellites.toast = "")}>✕</button>
   </div>
 {/if}
+
+<!-- The RM-08's install, update and Back to stock wizard: over every page, captive while a job runs. -->
+{#if rm08wizard.open}<Rm08Wizard />{/if}
 
 <!-- The desktop app's port and radio picker, last so it sits over every wizard; inside the welcome while that's open. -->
 {#if isTauri() && (focus || !welcome)}<NativePicker />{/if}
