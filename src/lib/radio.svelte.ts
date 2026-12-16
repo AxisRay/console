@@ -221,6 +221,11 @@ class Radio {
   }
 
   /** Stop reconnecting (the bar's Stop, or another connection started). */
+  /** The RM-08's USB link while connected over it (Live View's screen mirror), else null. */
+  usbLink(): HidTransport | null {
+    return this.phase === "connected" && this.t instanceof HidTransport ? this.t : null;
+  }
+
   stopRetry() {
     if (!this.retrying) return;
     this.retryGen++;

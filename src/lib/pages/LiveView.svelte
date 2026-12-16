@@ -7,6 +7,7 @@
   import RadioFace from "../components/RadioFace.svelte";
   import Rm08Face from "../components/Rm08Face.svelte";
   import ReadbackScreen from "../components/ReadbackScreen.svelte";
+  import Rm08Mirror from "../components/Rm08Mirror.svelte";
   import RadioInfo from "../components/RadioInfo.svelte";
   import KeyboardHelp from "../components/KeyboardHelp.svelte";
   import LivePanel from "../components/LivePanel.svelte";
@@ -56,6 +57,8 @@
   const screenW = $derived(radio.model?.screen[0] ?? 240);
   const screenH = $derived(radio.model?.screen[1] ?? 320);
   const rm08 = $derived(radio.model?.slug === "rm08");
+  // The RM-08's Ferrite sends no readback: over its USB cable the screen is the pixel mirror (LINK-80).
+  const mirrorLink = $derived(connected && rm08 ? radio.usbLink() : null);
   const asleep = $derived(connected && Number(radio.ui?.state?.dark) === 1);
   // LINK-13.4, decision 290: what Listen hears: a slot, the broadcast ("Broadcast · 101.1 · ROCK 101"), or HF mode.
   const hearing = $derived.by(() => {
@@ -306,7 +309,9 @@
   <div class="stage">
     <section class="radio" aria-label="The radio" bind:this={area}>
       {#snippet screen()}
-        {#if radio.ui && connected}
+        {#if rm08 && mirrorLink}
+          <Rm08Mirror link={mirrorLink} w={screenW} h={screenH} />
+        {:else if radio.ui && connected}
           <ReadbackScreen ui={radio.ui} w={screenW} h={screenH} />
         {:else}
           <div class="idle" style:width={`${screenW}px`} style:height={`${screenH}px`}>

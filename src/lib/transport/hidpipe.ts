@@ -47,6 +47,18 @@ export class UsbOpenError extends Error {
   }
 }
 
+const SCREEN_CMD = 0x73; // 's': the RM-08's screen mirror (rm08screen.ts)
+
+/** CRC-16/XMODEM, the reports' check (core/src/usbhid.rs). */
+function crc16(b: ArrayLike<number>): number {
+  let c = 0;
+  for (let i = 0; i < b.length; i++) {
+    c ^= b[i] << 8;
+    for (let k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff;
+  }
+  return c;
+}
+
 /** Puts back a report ID a backend dropped (63 bytes in, 64 out). */
 export function withId(r: Uint8Array): Uint8Array {
   if (r.length === REPORT_LEN - 1 && r[0] !== REPORT_ID) {
@@ -134,10 +146,32 @@ export class HidLink {
     throw new UsbOpenError(f, "The USB device answered, but not as Ferrite or the stock firmware do.");
   }
 
+  /** The RM-08's screen mirror (LINK-80, rm08screen.ts): its 's' reports, with their count and data. */
+  onScreen: ((seq: number, data: Uint8Array) => void) | null = null;
+
+  /** Asks the screen mirror: 1 start, 2 keep on, 0 stop (an 's' report, after the handshake). */
+  screen(arg: number): Promise<void> {
+    const body = [SCREEN_CMD, (arg >> 8) & 0xff, arg & 0xff];
+    const crc = crc16(body);
+    const r = new Uint8Array(REPORT_LEN).fill(0xff);
+    r.set([REPORT_ID, body.length + 2, ...body, crc >> 8, crc & 0xff]);
+    const run = () => this.send(r);
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(() => {});
+    return p;
+  }
+
   /** A report from the radio. */
   report(r: Uint8Array) {
     if (this.job) return this.job.onReport(r);
-    const data = this.pipe.read(withId(r));
+    const rr = withId(r);
+    if (rr[2] === SCREEN_CMD && this.onScreen) {
+      const n = rr[1];
+      if (n >= 5 && n + 2 <= rr.length && crc16(rr.subarray(2, n)) === ((rr[n] << 8) | rr[n + 1]) && n > 5)
+        this.onScreen((rr[3] << 8) | rr[4], rr.slice(5, n));
+      return;
+    }
+    const data = this.pipe.read(rr);
     const kind = this.pipe.kind();
     if (kind === 1) {
       this.waitHello?.(this.pipe.firmware() as UsbFirmware);
@@ -220,6 +254,17 @@ export class HidTransport implements Transport {
 
   write(bytes: Uint8Array): Promise<void> {
     return this.link.write(bytes);
+  }
+
+  /** The RM-08's screen mirror over this link (rm08screen.ts's Mirror). */
+  get onScreen() {
+    return this.link.onScreen;
+  }
+  set onScreen(f: ((seq: number, data: Uint8Array) => void) | null) {
+    this.link.onScreen = f;
+  }
+  screen(arg: number): Promise<void> {
+    return this.link.screen(arg);
   }
 
   async close() {
