@@ -1,5 +1,6 @@
 <script lang="ts">
   import RadioChoice from "../components/RadioChoice.svelte";
+  import { RM08_BUILD } from "../rm08build";
   // Tools › Firmware Update: a Ferrite update file (.ffw, ferrite decision 335) or a bare .btf into a radio already on
   // Ferrite, over the cable. The checks and the
   // bootloader's frames are the core's (tools/btf.py and tools/flash.py, ported); the flow is firmware.svelte.ts.
@@ -78,8 +79,8 @@
 </script>
 
 <!-- The RM-08 (connected, or found over USB on stock or in its bootloader): a .binX through its USB bootloader. -->
-<RadioChoice />
-{#if radio.shownModel?.update === "binx" || (!radio.shownModel && (rm08install.holds || rm08install.chosen))}
+{#if RM08_BUILD}<RadioChoice />{/if}
+{#if RM08_BUILD && (radio.shownModel?.update === "binx" || (!radio.shownModel && (rm08install.holds || rm08install.chosen)))}
 <Rm08Firmware />
 {:else}
 {#if wizard}<UpdateWizard onclose={() => (wizard = false)} />{/if}

@@ -12,6 +12,7 @@ import { provider, type Transport, type TransportKind } from "./transport";
 import { BridgeTransport } from "./transport/bridge";
 import { HidTransport, UsbOpenError, type ReportPort } from "./transport/hidpipe";
 import { sleep } from "./transport/types";
+import { RM08_BUILD } from "./rm08build";
 
 /** "updating": Firmware Update holds the cable (no link: the bootloader's protocol, or waiting for the restart).
  *  "outdated": the radio answered HELLO with another protocol (decision 385): the link stays open for Firmware Update
@@ -263,7 +264,7 @@ class Radio {
           t = await reopen();
         } catch (e) {
           // An RM-08 that came back on its stock firmware (back to stock): not Ferrite's link, so no more tries.
-          if (e instanceof UsbOpenError && e.firmware === "stock" && e.reopen) {
+          if (RM08_BUILD && e instanceof UsbOpenError && e.firmware === "stock" && e.reopen) {
             this.retryGen++;
             this.retrying = null;
             this.usbFound = { firmware: "stock", label: e.label || this.label, open: e.reopen };
@@ -393,7 +394,7 @@ class Radio {
       this.reopen = t.reopen ? () => t.reopen!() : null;
       // A USB connection (stock's HID identity, 2E3C:5745) is an RM-08 before any HELLO: its core from the start.
       // ("usb" is the HID transport's kind: the transport itself comes separately.)
-      if ((t.kind as string) === "usb") {
+      if (RM08_BUILD && (t.kind as string) === "usb") {
         await useCoreFor(RM08);
         this.model = modelById(RM08);
       }
@@ -424,7 +425,12 @@ class Radio {
       // An RM-08 over USB whose Ferrite sends no model byte yet (before the link's change, CONSOLE-RM08.md 2) is
       // still an RM-08: the USB identity says so.
       const model = modelById(hello.model === RT950 && t.kind === "usb" ? RM08 : hello.model);
-      if (!model) throw new Error(`This radio (model ${hello.model}) is newer than this Console: update Console.`);
+      if (!model)
+        throw new Error(
+          !RM08_BUILD && hello.model === RM08
+            ? "This radio is an RM-08: this Console is for the RT-950 Pro (the RM-08's support is in its tester build)."
+            : `This radio (model ${hello.model}) is newer than this Console: update Console.`,
+        );
       await useCoreFor(model.id);
       this.model = model;
       link.writesRefused = this.writeRefusal;
@@ -863,7 +869,7 @@ class Radio {
     await this.teardown();
     this.error = cancelled || quiet ? "" : msg;
     // An RM-08 without Ferrite's link (stock, or its bootloader): the Firmware page's options for it.
-    if (e instanceof UsbOpenError && (e.firmware === "stock" || e.firmware === "silent") && e.reopen && !quiet)
+    if (RM08_BUILD && e instanceof UsbOpenError && (e.firmware === "stock" || e.firmware === "silent") && e.reopen && !quiet)
       this.usbFound = { firmware: e.firmware, label: e.label || "USB (RM-08)", open: e.reopen };
   }
 
