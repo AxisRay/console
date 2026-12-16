@@ -17,6 +17,7 @@ import json
 import os
 import struct
 import sys
+import re
 import zlib
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -54,7 +55,18 @@ def image(n, text, pattern=0x3C):
     return bytes(img)
 
 
-data, _ = test_ffw.make2(sign=False)
+def ferrite_version():
+    """The workspace's version (Cargo.toml), which the simulator's HELLO says: the update file names the same one, as a
+    release does (UPD-22: Console writes parts only into the build they came with)."""
+    with open(os.path.join(ferrite, "Cargo.toml")) as f:
+        for line in f:
+            m = re.match(r'\s*version\s*=\s*"([^"]+)"', line)
+            if m:
+                return m.group(1)
+    return "0.9.0"
+
+
+data, _ = test_ffw.make2(sign=False, edit=lambda m: m.__setitem__("version", ferrite_version()))
 put("update.ffw", data)
 put("reader.binX", binx_of(image(0x2000, b"help\r\nfdump <addr> <len> [baud]\r\nfdumpz <addr> <len> [baud]\r\n")))
 put("restorer.binX", binx_of(image(0x2000, b"Ferrite restorer: BACK13 UFERRITE")))
