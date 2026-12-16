@@ -334,8 +334,8 @@ class Rm08Install {
   ferriteIn = $state(readFlag("rm08-ferrite-in"));
   typedUid = $state("");
   /** The reader or the restorer, running on the radio after a step (the next one takes the radio from it). */
-  private t: HidTransport | null = null;
-  private tIs: "" | "reader" | "restorer" = "";
+  private t = $state.raw<HidTransport | null>(null);
+  private tIs = $state<"" | "reader" | "restorer">("");
   /** Opens the radio's USB device again (no chooser). */
   private again: (() => Promise<ReportPort>) | null = null;
   /** The job a reload cut (kept in sessionStorage while one runs): the wizard says to start that step again. */
@@ -349,6 +349,11 @@ class Rm08Install {
     this.step[job] = "idle";
     if (this.errorAt === job) this.error = this.errorAt = "";
     if (job === "update" || job === "restore") this.lines = [];
+  }
+
+  /** The image of ours Console keeps running on the radio for the next step ("" none). */
+  get holding(): "" | "reader" | "restorer" | "ferrite" {
+    return this.t ? this.tIs || "ferrite" : "";
   }
 
   /** A job or its results are here: the RM-08's pages stay shown while the radio is off or between images (no

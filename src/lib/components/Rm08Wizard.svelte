@@ -63,7 +63,9 @@
   const radioLine = $derived(
     R.running
       ? "In Console's hands for this step."
-      : fw === "ferrite"
+      : R.holding
+        ? `Running ${R.holding === "ferrite" ? "Ferrite" : `the ${R.holding}`}: Console keeps it for the next step.`
+        : fw === "ferrite"
         ? `Running Ferrite${radio.info?.firmware ? ` ${radio.info.firmware}` : ""}.`
         : fw === "stock"
           ? "On its stock firmware."
@@ -78,7 +80,7 @@
 {#snippet theRadio()}
   <div class="radio-row">
     <span class="sub">Your radio:</span> <span data-k="rm08-wizard-radio">{radioLine}</span>
-    {#if !fw && !R.running && radio.phase === "idle"}
+    {#if !fw && !R.running && !R.holding && radio.phase === "idle"}
       <span class="connect">
         {#if avail.usb === true}<button class="btn" onclick={() => radio.connect("usb")}>Connect with USB</button>{/if}
         {#if bridge}<button class="btn" onclick={() => radio.connectBridge()}>Bridge</button>{/if}
