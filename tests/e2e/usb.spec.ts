@@ -56,7 +56,7 @@ async function binx(page: Page, mangle = false) {
 /** Chooses `file` on the RM-08's Firmware page, confirms the supply when asked, and updates. */
 async function update(page: Page, file: Awaited<ReturnType<typeof binx>>) {
   // on Ferrite the bare .binX is under Advanced (the update file is the page's own)
-  const adv = page.getByText("Advanced: update with a bare .binX");
+  const adv = page.getByText(/^Advanced: (update with|send) a bare \.binX/);
   if (await adv.count()) await adv.click();
   const card = page.getByRole("region", { name: "RM-08 update" });
   await card.getByLabel("RM-08 update file").setInputFiles(file);
@@ -100,9 +100,9 @@ test("usb: the connect choices: USB (RM-08) where WebHID is", async ({ page }, i
   await expect(page.getByRole("button", { name: "Connect with USB" })).toBeEnabled();
 });
 
-test("usb: an RM-08 on its stock firmware: told apart; Firmware sends it to Install, the one place to install from", async ({ page }, info) => {
+test("usb: an RM-08 on its stock firmware: told apart; the welcome and Firmware open the install wizard, never an update", async ({ page }, info) => {
   b = await startRm08Bridge("stock");
-  // From the welcome: the radio is told apart there, and Firmware is where its options are
+  // From the welcome: the radio is told apart there, and Install (its wizard) is the way on
   await noSaveDialog(page);
   await page.goto(`/?bridge=${encodeURIComponent(b.url)}#/live`);
   const dialog = page.getByRole("dialog");
@@ -110,25 +110,63 @@ test("usb: an RM-08 on its stock firmware: told apart; Firmware sends it to Inst
   await page.evaluate(() => (window as any).ferrite.radio.connectBridge());
   await expect(dialog.locator('[data-k="usb-found"]')).toContainText("This RM-08 runs its stock firmware", { timeout: 15_000 });
   await shot(page, info, "usb-stock-welcome");
-  await dialog.getByRole("button", { name: "Open Firmware" }).click();
-  await expect(dialog).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Install Ferrite…" }).click();
+  const wiz = page.locator('[data-k="rm08-wizard"]');
+  await expect(wiz).toHaveAttribute("data-kind", "install");
+  await expect(wiz).toHaveAttribute("data-step", "0"); // its first step: nothing started
+  await expect(page.locator('[data-k="usb-found"]')).toHaveCount(0); // the welcome closed
   await expect(status(page)).toContainText("RM-08 on its stock firmware");
+  await wiz.getByRole("button", { name: "Close" }).click();
+  // Firmware: no update, no stock-settings backup, no bare .binX; one way on, the install wizard
+  await page.evaluate(() => (location.hash = "#/firmware"));
   await expect(page.locator('[data-k="rm08-firmware"]')).toContainText("its stock firmware");
   await expect(page.locator(".card dd").nth(1)).toContainText("Bridge (RM-08 USB");
-  // no second install here: no stock-settings backup, no bare .binX; one way on, the Install tab
   await expect(page.getByRole("region", { name: "RM-08 update" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Back up stock settings" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Update/ })).toHaveCount(0);
   await expect(page.locator('[data-k="rm08-install-link"]')).toContainText("backs up the whole radio first");
   await shot(page, info, "usb-stock-firmware");
-  await page.getByRole("link", { name: "Go to Install" }).click();
-  await expect(page.getByRole("region", { name: "RM-08 install" })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("region", { name: "Install Ferrite" }).getByRole("button", { name: "Install Ferrite…" }).click();
+  await expect(wiz).toHaveAttribute("data-kind", "install");
 });
 
-test("usb: a radio in its bootloader (silent): the update from Firmware, then Ferrite answers", async ({ page }, info) => {
+test("usb: a radio in its bootloader found from the welcome: Console asks what to do, and nothing starts by itself", async ({ page }, info) => {
+  b = await startRm08Bridge("bootloader");
+  await noSaveDialog(page);
+  await page.goto(`/?bridge=${encodeURIComponent(b.url)}#/live`);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => (window as any).ferrite.radio.connectBridge());
+  const choice = dialog.locator('[data-k="rm08-boot-choice"]');
+  await expect(choice).toContainText("Your radio is waiting for an update. What do you want to do?", { timeout: 15_000 });
+  for (const name of ["Install Ferrite", "Update Ferrite", "Back to stock", "Not sure"]) await expect(choice.getByRole("button", { name, exact: true })).toBeVisible();
+  await choice.getByRole("button", { name: "Not sure" }).click();
+  await expect(choice.locator('[data-k="rm08-boot-unsure"]')).toContainText("Switch the radio off, then on again normally");
+  await shot(page, info, "usb-bootloader-choice");
+  // Update Ferrite: its wizard at the update file, nothing sent
+  await choice.getByRole("button", { name: "Update Ferrite", exact: true }).click();
+  const wiz = page.locator('[data-k="rm08-wizard"]');
+  await expect(wiz).toHaveAttribute("data-kind", "update");
+  await expect(wiz).toHaveAttribute("data-step", "0");
+  await expect(wiz.getByRole("heading", { name: "The update file" })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).ferrite.rm08install.running)).toBe("");
+  await shot(page, info, "usb-bootloader-update-wizard");
+  await wiz.getByRole("button", { name: "Close" }).click();
+  // the Firmware page asks the same; the bare .binX only under Advanced
+  await page.evaluate(() => (location.hash = "#/firmware"));
+  await expect(page.locator('[data-k="rm08-boot-choice"]')).toBeVisible();
+  await expect(page.getByRole("region", { name: "RM-08 update" })).toBeHidden();
+  await page.locator('[data-k="rm08-boot-choice"]').getByRole("button", { name: "Back to stock", exact: true }).click();
+  await expect(wiz).toHaveAttribute("data-kind", "restore");
+  await expect(wiz).toHaveAttribute("data-step", "0");
+  expect(await page.evaluate(() => (window as any).ferrite.rm08install.running)).toBe("");
+});
+
+test("usb: a radio in its bootloader (silent): a bare .binX from Firmware's Advanced, then Ferrite answers", async ({ page }, info) => {
   b = await startRm08Bridge("bootloader");
   await open(page, b.url, "firmware");
   await bridge(page);
-  await expect(status(page)).toContainText("RM-08 not answering over USB", { timeout: 15_000 });
+  await expect(status(page)).toContainText("RM-08 waiting in its bootloader", { timeout: 15_000 });
   await expect(page.locator('[data-k="rm08-firmware"]')).toContainText("bootloader");
   const card = await update(page, await binx(page));
   await expect(card.getByText("no answer to the handshake: the radio waits in its bootloader already")).toBeVisible({ timeout: 30_000 });
@@ -143,8 +181,8 @@ test("usb: Ferrite connected: the update takes the session's port ('U', the boot
   await bridge(page);
   await expect(status(page)).toContainText("Connected: Bridge (RM-08 USB", { timeout: 20_000 });
   await expect(page.locator('[data-k="rm08-firmware"]')).toContainText("Ferrite");
-  // The supply's volts from Ferrite, or a confirmation where it reports none
-  await expect(page.locator('[data-k="rm08-supply"]')).toBeVisible();
+  // the update file's update is the wizard's (rm08-install.spec.ts); a bare .binX under Advanced
+  await expect(page.getByRole("button", { name: "Update Ferrite…" })).toBeVisible();
   await shot(page, info, "usb-ferrite-firmware");
   const card = await update(page, await binx(page));
   await expect(card.getByText("the radio acknowledged 'U'")).toBeVisible({ timeout: 30_000 });
@@ -157,6 +195,7 @@ test("usb: the update refuses a file that isn't an RM-08 image", async ({ page }
   await open(page, b.url, "firmware");
   await bridge(page);
   await expect(page.locator('[data-k="rm08-firmware"]')).toContainText("bootloader", { timeout: 15_000 });
+  await page.getByText("Advanced: send a bare .binX to the bootloader").click();
   const card = page.getByRole("region", { name: "RM-08 update" });
   await card.getByLabel("RM-08 update file").setInputFiles(await binx(page, true));
   await expect(card.getByRole("alert", { name: "File refused" })).toContainText("0x3e0");

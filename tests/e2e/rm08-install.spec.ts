@@ -42,7 +42,9 @@ async function shots(page: Page, info: TestInfo, name: string) {
   await shot(page, info, name);
   const out = join(root, "console-shots");
   mkdirSync(out, { recursive: true });
-  await page.locator("main").screenshot({ path: join(out, `${name}.png`) });
+  // the wizard's panel when it is open, else the page
+  const panel = page.locator('[data-k="rm08-wizard"]');
+  await (await panel.count() ? panel : page.locator("main")).screenshot({ path: join(out, `${name}.png`) });
 }
 
 async function open(page: Page, state: string, mode: "stock" | "ferrite", section: string) {
@@ -55,39 +57,57 @@ async function open(page: Page, state: string, mode: "stock" | "ferrite", sectio
   await expect(status(page)).toContainText(mode === "stock" ? "RM-08 on its stock firmware" : "Connected: Bridge (RM-08 USB", { timeout: 20_000 });
 }
 
-/** The reader and restorer images under Advanced. */
-async function images(page: Page) {
-  await page.getByText("Advanced: the reader and restorer images").click();
-  await page.getByLabel("RM-08 reader or restorer").setInputFiles([file("reader.binX"), file("restorer.binX")]);
-  await expect(page.getByText("Reader: reader.binX. Restorer: restorer.binX.")).toBeVisible();
+/** The RM-08's wizard (Rm08Wizard.svelte), and the page it shows. */
+const wiz = (page: Page) => page.locator('[data-k="rm08-wizard"]');
+const atStep = (page: Page, kind: string, step: number, ms = 10_000) =>
+  Promise.all([expect(wiz(page)).toHaveAttribute("data-kind", kind, { timeout: ms }), expect(wiz(page)).toHaveAttribute("data-step", String(step), { timeout: ms })]);
+const nextStep = (page: Page) => wiz(page).getByRole("button", { name: "Next", exact: true }).click();
+
+/** Install's wizard opened from the Install tab, the reader and restorer images chosen on its first page. */
+async function startInstall(page: Page) {
+  await page.getByRole("region", { name: "RM-08 install" }).getByRole("button", { name: /^(Start|Continue) install/ }).click();
+  await atStep(page, "install", 0);
+  await wiz(page).getByText("Already backed up this radio, or your own reader and restorer images").click();
+  await wiz(page).getByLabel("RM-08 reader or restorer").setInputFiles([file("reader.binX"), file("restorer.binX")]);
+  await expect(wiz(page).getByText("reader.binX, restorer.binX")).toBeVisible();
 }
 
-/** The whole-chip backup, the power prompt seen, then saved (the download confirmed); its bytes. */
-async function backUp(page: Page, info: TestInfo, name: string): Promise<Buffer> {
-  const card = page.getByRole("region", { name: "Whole-chip backup" });
-  await card.getByRole("button", { name: "Back up", exact: true }).click();
-  // on stock: Console asks for EXIT + BAND at power-on (stock's 'U' only switches the RM-08 off); the fake's owner does it
+/** Back up starts the backup; Console asks for EXIT + BAND on stock (the fake's owner does it), then the power key. */
+async function startBackup(page: Page, info: TestInfo, name: string) {
+  await nextStep(page);
+  await atStep(page, "install", 1);
+  await wiz(page).getByRole("button", { name: "Back up", exact: true }).click();
   const prompt = page.locator('[data-k="rm08-power"]');
   await expect(prompt).toContainText(/hold EXIT and BAND|Press its power key: it starts the reader/, { timeout: 30_000 });
+  return prompt;
+}
+
+/** The whole-chip backup, the power prompt seen, then saved (the download confirmed) and on to Install; its bytes. */
+async function backUp(page: Page, info: TestInfo, name: string): Promise<Buffer> {
+  const prompt = await startBackup(page, info, name);
   if ((await prompt.textContent())?.includes("EXIT and BAND")) {
     await shots(page, info, `${name}-keys`);
     writeFileSync(`${statePath}.keys`, "");
   }
   await expect(prompt).toContainText("Press its power key: it starts the reader", { timeout: 120_000 });
   await shots(page, info, `${name}-power`);
-  await expect(card.locator('[data-k="rm08-backup"]')).toBeVisible({ timeout: 240_000 });
-  await expect(card.locator('[data-k="rm08-backup"]')).toContainText("R28JM FS305");
+  // done: the wizard moves on to Save the backup by itself
+  await atStep(page, "install", 2, 240_000);
+  await expect(wiz(page).locator('[data-k="rm08-backup"]')).toContainText("R28JM FS305");
+  await expect(wiz(page).getByRole("button", { name: "Next", exact: true })).toBeDisabled(); // not saved yet
   const dl = page.waitForEvent("download");
-  await card.getByRole("button", { name: "Save the backup…" }).click();
+  await wiz(page).getByRole("button", { name: "Save the backup…" }).click();
   const d = await dl;
   expect(d.suggestedFilename()).toMatch(/^rm08-backup-.*\.fbin$/);
-  await card.getByRole("button", { name: "I have the downloaded file" }).click();
-  await expect(card.locator('[data-k="rm08-saved"]')).toBeVisible();
+  await wiz(page).getByRole("button", { name: "I have the downloaded file" }).click();
+  await expect(wiz(page).locator('[data-k="rm08-saved"]')).toBeVisible();
   await shots(page, info, `${name}-saved`);
+  await nextStep(page);
+  await atStep(page, "install", 3);
   return readFileSync((await d.path())!);
 }
 
-async function chooseFfw(page: Page, scope = page) {
+async function chooseFfw(page: Page, scope = wiz(page)) {
   await scope.getByLabel("Allow unsigned files").check();
   await scope.getByLabel("Update file (.ffw)").setInputFiles(file("update.ffw"));
   await expect(scope.locator('[data-k="rm08-ffw-summary"]')).toContainText("RT-950 Pro and RM-08");
@@ -98,10 +118,11 @@ const flashed = () => (existsSync(join(dir, "state.rm08.json")) ? json("state.rm
 test("rm08: backup, install (English built in), update, back to stock", async ({ page }, info) => {
   await open(page, "state.json", "stock", "install");
   await expect(page.getByRole("region", { name: "RM-08 install" })).toBeVisible();
-  await images(page);
+  await shots(page, info, "rm08-install-tab");
+  await startInstall(page);
   await shots(page, info, "rm08-install-start");
 
-  // 1. The whole-chip backup through the reader
+  // 1. The whole-chip backup through the reader, saved
   const fbin = await backUp(page, info, "rm08-backup");
   const backup = await page.evaluate(() => {
     const r = (window as any).ferrite.rm08install;
@@ -109,55 +130,69 @@ test("rm08: backup, install (English built in), update, back to stock", async ({
   });
   expect(backup).toEqual({ spi: 4 << 20, mcu: 960 * 1024, problems: [] });
 
-  // 2. Install from the update file: its RM-08 entry, French
-  const card = page.getByRole("region", { name: "Install" });
-  await chooseFfw(page, card);
-  await expect(card.locator('[data-k="rm08-ffw-shared"]')).toContainText("logo.bin");
+  // 2. Install from the update file: its RM-08 entry
+  const w = wiz(page);
+  await chooseFfw(page);
+  await expect(w.locator('[data-k="rm08-ffw-shared"]')).toContainText("logo.bin");
   // Language packs aren't offered yet: English built in, no pack written (the next test writes one through the API)
-  await expect(card.locator('[data-k="rm08-language"]')).toContainText("aren't offered yet");
-  await expect(card.getByLabel("Language pack")).toHaveCount(0);
-  await expect(card.locator('[data-k="rm08-ffw-summary"]')).not.toContainText("lang-");
-  await card.getByLabel("The supply gives 13.8 V").check();
+  await expect(w.locator('[data-k="rm08-language"]')).toContainText("aren't offered yet");
+  await expect(w.getByLabel("Language pack")).toHaveCount(0);
+  await expect(w.locator('[data-k="rm08-ffw-summary"]')).not.toContainText("lang-");
+  await expect(w.getByRole("button", { name: "Install Ferrite" })).toBeDisabled(); // the supply not confirmed
+  await w.getByLabel("The supply gives 13.8 V").check();
   await shots(page, info, "rm08-install-ready");
-  await card.getByRole("button", { name: "Install Ferrite" }).click();
+  await w.getByRole("button", { name: "Install Ferrite" }).click();
   await expect(page.locator('[data-k="rm08-power"]')).toContainText("it starts Ferrite", { timeout: 60_000 });
   await shots(page, info, "rm08-install-power");
-  await expect(card.getByRole("region", { name: "Installed" })).toBeVisible({ timeout: 120_000 });
+  await atStep(page, "install", 4, 120_000);
+  await expect(w.getByRole("region", { name: "Installed" })).toBeVisible();
   await shots(page, info, "rm08-install-done");
   expect(flashed()).toEqual(["reader", "ferrite"]);
   await expect(status(page)).toContainText("Connected: Bridge (RM-08 USB", { timeout: 30_000 });
   // UPD-34: the RM-08's own text pack went in (not the RT-950 Pro's), read back over the link
   const text = await page.evaluate(async () => Array.from(await (window as any).ferrite.radio.connectedLink.dataRead(0x090000, 49)));
   expect(Buffer.from(text.slice(32)).toString("latin1")).toBe("rm08 text, longer");
+  await w.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(w).toHaveCount(0);
 
-  // 3. The update from Firmware
+  // 3. The update from Firmware: its wizard
   await page.evaluate(() => (location.hash = "#/firmware"));
-  const up = page.getByRole("region", { name: "Ferrite update file" });
-  await chooseFfw(page, up);
-  // The supply: Ferrite's volts when it has reported them, else the owner's tick (the box goes once the volts come:
-  // under load that was between the count and the click, and the click waited out the test)
-  const supply = up.getByLabel("The supply gives 13.8 V");
+  await page.getByRole("region", { name: "Ferrite update file" }).getByRole("button", { name: "Update Ferrite…" }).click();
+  await atStep(page, "update", 0);
+  await chooseFfw(page);
+  await nextStep(page);
+  await atStep(page, "update", 1);
+  // The supply: Ferrite's volts when it has reported them, else the owner's tick
+  const supply = w.getByLabel("The supply gives 13.8 V");
   if (await supply.count()) await supply.check({ timeout: 5_000 }).catch(() => {});
-  await expect(up.getByRole("button", { name: /^Update to Ferrite/ })).toBeEnabled();
+  await expect(w.getByRole("button", { name: /^Update to Ferrite/ })).toBeEnabled();
   await shots(page, info, "rm08-update-ready");
-  await up.getByRole("button", { name: /^Update to Ferrite/ }).click();
-  await expect(up.locator('[data-k="rm08-updated"]')).toBeVisible({ timeout: 120_000 });
+  await w.getByRole("button", { name: /^Update to Ferrite/ }).click();
+  await atStep(page, "update", 2, 120_000);
+  await expect(w.locator('[data-k="rm08-updated"]')).toBeVisible();
+  await shots(page, info, "rm08-update-done");
   expect(flashed()).toEqual(["reader", "ferrite", "ferrite"]);
   await expect(status(page)).toContainText("Connected: Bridge (RM-08 USB", { timeout: 30_000 });
+  await w.getByRole("button", { name: "Close", exact: true }).click();
 
   // 4. Back to stock: the restorer, the backup written back, stock's app with its icons
   await page.evaluate(() => (location.hash = "#/restore"));
-  const rs = page.getByRole("region", { name: "RM-08 back to stock" });
-  await rs.getByLabel("RM-08 backup file").setInputFiles({ name: "rm08-backup.fbin", mimeType: "application/zip", buffer: fbin });
-  await rs.getByLabel("Radtel's stock firmware for the RM-08").setInputFiles(file("stock.binX"));
-  await expect(rs.locator('[data-k="rm08-stock-notes"]')).toContainText("the icons");
-  await expect(rs.locator('[data-k="rm08-stock-notes"]')).toContainText("bootloader 0x08000000-0x08003fff: not in the file");
-  await rs.getByLabel("The supply gives 13.8 V").check();
+  await page.getByRole("region", { name: "RM-08 back to stock" }).getByRole("button", { name: /Back to stock…$/ }).click();
+  await atStep(page, "restore", 0);
+  await w.getByLabel("RM-08 backup file").setInputFiles({ name: "rm08-backup.fbin", mimeType: "application/zip", buffer: fbin });
+  await w.getByLabel("Radtel's stock firmware for the RM-08").setInputFiles(file("stock.binX"));
+  await expect(w.locator('[data-k="rm08-stock-notes"]')).toContainText("the icons");
+  await expect(w.locator('[data-k="rm08-stock-notes"]')).toContainText("bootloader 0x08000000-0x08003fff: not in the file");
+  await shots(page, info, "rm08-restore-files");
+  await nextStep(page);
+  await atStep(page, "restore", 1);
+  await w.getByLabel("The supply gives 13.8 V").check();
   await shots(page, info, "rm08-restore-ready");
-  await rs.getByRole("button", { name: "Back to stock" }).click();
+  await w.getByRole("button", { name: "Back to stock", exact: true }).click();
   await expect(page.locator('[data-k="rm08-power"]')).toContainText("it starts the restorer", { timeout: 60_000 });
   await shots(page, info, "rm08-restore-power");
-  await expect(rs.getByRole("region", { name: "Back on stock" })).toBeVisible({ timeout: 240_000 });
+  await atStep(page, "restore", 2, 240_000);
+  await expect(w.getByRole("region", { name: "Back on stock" })).toBeVisible();
   await shots(page, info, "rm08-restore-done");
   const r = json("state.restore.json");
   expect(r).toMatchObject({ errors: [], equal: true, cal_untouched: true, fonts_untouched: true, update_untouched: true });
@@ -168,19 +203,48 @@ test("rm08: backup, install (English built in), update, back to stock", async ({
   await expect(status(page)).toContainText("RM-08 on its stock firmware", { timeout: 30_000 });
 });
 
+test("rm08: captive while a job runs: the top bar's connect and the pages are held, the owner alerted; a reload comes back into the wizard", async ({ page }, info) => {
+  await open(page, "state.json", "stock", "install");
+  await startInstall(page);
+  const title = await page.title();
+  const prompt = await startBackup(page, info, "rm08-captive");
+  await expect(prompt).toContainText("EXIT and BAND");
+  // the bar can't start or stop a connection meanwhile (its USB pressed while Console waited broke the flow)
+  const bar = page.locator(".bar");
+  await expect(bar.getByRole("button", { name: "Bridge", exact: true })).toBeDisabled();
+  for (const name of ["Connect with cable", "Connect with Bluetooth"]) await expect(bar.getByRole("button", { name })).toBeDisabled();
+  await expect(status(page)).toContainText("Console is working on the RM-08");
+  // no close, no Back, and no page change: the wizard stays
+  await expect(wiz(page).getByRole("button", { name: "Close" })).toHaveCount(0);
+  await expect(wiz(page).getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
+  await page.evaluate(() => (location.hash = "#/live"));
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/install");
+  await expect(wiz(page)).toBeVisible();
+  // the tab's title flashes while the owner must act
+  await expect.poll(() => page.title(), { timeout: 5_000 }).toContain("Your radio needs you");
+  await shots(page, info, "rm08-captive-prompt");
+  // a reload mid-job: back in the wizard at its step, told to start it again
+  await page.reload();
+  await atStep(page, "install", 1);
+  await expect(wiz(page).locator('[data-k="rm08-resumed"]')).toContainText("reloaded while it was backing up");
+  await expect(page.getByRole("button", { name: "Look around without a radio" })).toHaveCount(0); // no welcome over it
+  await expect.poll(() => page.title()).toBe(title);
+  await shots(page, info, "rm08-captive-reloaded");
+});
+
 test("rm08: a language pack the core planned is written into the language region and read back (UPD-35)", async ({ page }, info) => {
   // Not offered in the UI yet: chosen through the install's API, as the UI will. The simulator's chip holds the
   // language region (Ferrite rm08-ffw's sim.rs).
   await open(page, "state.json", "stock", "install");
-  await images(page);
+  await startInstall(page);
   await backUp(page, info, "rm08-language");
-  const card = page.getByRole("region", { name: "Install" });
-  await chooseFfw(page, card);
+  const w = wiz(page);
+  await chooseFfw(page);
   await page.evaluate(() => (window as any).ferrite.rm08install.chooseLanguage("fr"));
-  await expect(card.locator('[data-k="rm08-ffw-summary"]')).toContainText("lang-fr");
-  await card.getByLabel("The supply gives 13.8 V").check();
-  await card.getByRole("button", { name: "Install Ferrite" }).click();
-  await expect(card.getByRole("region", { name: "Installed" })).toBeVisible({ timeout: 180_000 });
+  await expect(w.locator('[data-k="rm08-ffw-summary"]')).toContainText("lang-fr");
+  await w.getByLabel("The supply gives 13.8 V").check();
+  await w.getByRole("button", { name: "Install Ferrite" }).click();
+  await atStep(page, "install", 4, 180_000);
   await expect(status(page)).toContainText("Connected: Bridge (RM-08 USB", { timeout: 30_000 });
   const lang = await page.evaluate(async () => Array.from(await (window as any).ferrite.radio.connectedLink.dataRead(0x210000, 40)));
   expect(Buffer.from(lang.slice(0, 4)).toString("latin1")).toBe("FLNG");
@@ -197,17 +261,16 @@ test("rm08: a language pack the core planned is written into the language region
 
 test("rm08: a chip with an earlier install's data: the restorer erases it first (BACKUP-2.2)", async ({ page }, info) => {
   await open(page, "state-ferrite.json", "ferrite", "install");
-  await images(page);
+  await startInstall(page);
   await backUp(page, info, "rm08-clean");
-  await expect(page.locator('[data-k="rm08-leftover"]')).toBeVisible();
-  const card = page.getByRole("region", { name: "Install" });
-  await chooseFfw(page, card);
-  await card.getByLabel("The supply gives 13.8 V").check();
-  await expect(card.locator('[data-k="rm08-install-block"]')).toContainText("Tick the box to erase");
-  await card.getByLabel("Erase the earlier install's data").check();
+  const w = wiz(page);
+  await chooseFfw(page);
+  await w.getByLabel("The supply gives 13.8 V").check();
+  await expect(w.locator('[data-k="rm08-install-block"]')).toContainText("Tick the box to erase");
+  await w.getByLabel("Erase the earlier install's data").check();
   await shots(page, info, "rm08-clean-ready");
-  await card.getByRole("button", { name: "Install Ferrite" }).click();
-  await expect(card.getByRole("region", { name: "Installed" })).toBeVisible({ timeout: 180_000 });
+  await w.getByRole("button", { name: "Install Ferrite" }).click();
+  await atStep(page, "install", 4, 180_000);
   const r = json("state-ferrite.restore.json");
   expect(r).toMatchObject({ errors: [], erased_ferrite: true, cal_untouched: true, fonts_untouched: true });
   const fl = json("state-ferrite.rm08.json").map((x: { flashed?: string }) => x.flashed).filter(Boolean);
@@ -216,7 +279,8 @@ test("rm08: a chip with an earlier install's data: the restorer erases it first 
 
 test("rm08: a backup written by Ferrite's tools/rm08.py (.fbin) is read for Back to stock", async ({ page }) => {
   await open(page, "state.json", "stock", "restore");
-  const rs = page.getByRole("region", { name: "RM-08 back to stock" });
+  await page.getByRole("region", { name: "RM-08 back to stock" }).getByRole("button", { name: /Back to stock…$/ }).click();
+  const rs = wiz(page);
   await rs.getByLabel("RM-08 backup file").setInputFiles({ ...file("rm08py.fbin"), mimeType: "application/zip" });
   await expect(rs.locator('[data-k="rm08-restore-backup"]')).toContainText("radio ID R28JM FS305 27VVY DNE4G");
   await rs.getByLabel("Radtel's stock firmware for the RM-08").setInputFiles(file("stock.binX"));
@@ -228,7 +292,13 @@ test("rm08: a backup written by Ferrite's tools/rm08.py (.fbin) is read for Back
 
 test("rm08: an update file with nothing for the RM-08 is refused", async ({ page }) => {
   await open(page, "state.json", "stock", "install");
-  const card = page.getByRole("region", { name: "Install" });
+  await page.getByRole("region", { name: "RM-08 install" }).getByRole("button", { name: /^(Start|Continue) install/ }).click();
+  // straight to Install with a backup of this radio's (Ferrite's tools/rm08.py's), as an owner who has one
+  await wiz(page).getByText("Already backed up this radio, or your own reader and restorer images").click();
+  await wiz(page).getByLabel("RM-08 backup (.fbin)").first().setInputFiles({ ...file("rm08py.fbin"), mimeType: "application/zip" });
+  await nextStep(page);
+  await atStep(page, "install", 3);
+  const card = wiz(page);
   await card.getByLabel("Allow unsigned files").check();
   const ffw = spawnSync("python3", ["-c", `import sys; sys.path.insert(0, "${ferriteDir}/tools"); import test_ffw; sys.stdout.buffer.write(test_ffw.make2(test_ffw.radios()[:1], sign=False)[0])`], { maxBuffer: 1 << 24 });
   expect(ffw.status).toBe(0);
