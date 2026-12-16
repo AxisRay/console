@@ -247,6 +247,24 @@ function writeFlag(k: string, on: boolean) {
   }
 }
 
+function readJob(): Job {
+  try {
+    const j = sessionStorage.getItem("rm08-job") ?? "";
+    return j === "backup" || j === "install" || j === "update" || j === "restore" ? j : "";
+  } catch {
+    return "";
+  }
+}
+
+function writeJob(j: Job) {
+  try {
+    if (j) sessionStorage.setItem("rm08-job", j);
+    else sessionStorage.removeItem("rm08-job");
+  } catch {
+    /* private mode */
+  }
+}
+
 function readChosen(): boolean {
   try {
     return sessionStorage.getItem("rm08-chosen") === "1";
@@ -320,6 +338,18 @@ class Rm08Install {
   private tIs: "" | "reader" | "restorer" = "";
   /** Opens the radio's USB device again (no chooser). */
   private again: (() => Promise<ReportPort>) | null = null;
+  /** The job a reload cut (kept in sessionStorage while one runs): the wizard says to start that step again. */
+  cut = $state<Job>(readJob());
+  /** Called when a job ends (the wizard moves on to the next step). */
+  onJobEnd: ((job: Exclude<Job, "">, ok: boolean) => void) | null = null;
+
+  /** A finished job's result let go (the wizard closed at Done): its step starts afresh next time. */
+  forget(job: Exclude<Job, "">) {
+    if (this.running) return;
+    this.step[job] = "idle";
+    if (this.errorAt === job) this.error = this.errorAt = "";
+    if (job === "update" || job === "restore") this.lines = [];
+  }
 
   /** A job or its results are here: the RM-08's pages stay shown while the radio is off or between images (no
    *  radio is connected then). */
@@ -529,7 +559,7 @@ class Rm08Install {
     // held at power-on.
     if (fw === "stock" && radio.usbFound) return this.bootloaderByKeys(radio.usbFound.open);
     const p = fw === "ferrite" ? radio.takeUsbForUpdate() : fw && radio.usbFound ? await radio.usbFound.open() : null;
-    if (!p) throw new Error("Connect the RM-08 with USB first (the top bar's USB, or the welcome's).");
+    if (!p) throw new Error("Connect the RM-08 with USB first (Connect with USB, on this step).");
     radio.error = ""; // "runs its stock firmware": known, and this job is what to do about it
     if (fw !== "ferrite") radio.usbFound = null;
     this.again = p.reopen ? () => p.reopen!() : null;
@@ -737,8 +767,16 @@ class Rm08Install {
 
   /** After a FINISH (or the stamp): the owner switches the radio on; Console waits until `what` answers the
    *  handshake as Ferrite does (the reader, the restorer, Ferrite) and opens its pipe. */
-  private async powerOn(what: string): Promise<HidTransport> {
-    this.prompt = `The radio switched itself off (its restart drops the power). Press its power key: it starts ${what}.`;
+  private async powerOn(what: string, restart = false): Promise<HidTransport> {
+    // After a bootloader FINISH the radio is off until its power key. After Ferrite's own restart (the stamp) newer
+    // Ferrite keeps the power on: the prompt comes only when the radio hasn't answered for a few seconds, and says
+    // both ways.
+    const ask = () =>
+      (this.prompt = restart
+        ? "The radio restarts; if it switched off, press its power key."
+        : `The radio switched itself off (its restart drops the power). Press its power key: it starts ${what}.`);
+    const later = restart ? setTimeout(ask, 6000) : null;
+    if (!restart) ask();
     this.message = `Waiting for ${what}…`;
     const end = performance.now() + POWER_MS;
     try {
@@ -764,6 +802,7 @@ class Rm08Install {
       }
       throw new Error(`The radio didn't start ${what} in ${POWER_MS / 60_000} minutes. Switch it on, then start again.`);
     } finally {
+      if (later) clearTimeout(later);
       this.prompt = "";
     }
   }
@@ -771,6 +810,8 @@ class Rm08Install {
   private async run(job: Exclude<Job, "">, f: () => Promise<void>) {
     if (this.running) return;
     this.running = job;
+    this.cut = "";
+    writeJob(job);
     this.step[job] = "idle";
     this.error = "";
     this.errorAt = "";
@@ -791,6 +832,8 @@ class Rm08Install {
       this.running = "";
       this.message = "";
       this.prompt = "";
+      writeJob("");
+      this.onJobEnd?.(job, this.step[job] === "done");
     }
   }
 
@@ -1087,7 +1130,7 @@ class Rm08Install {
     this.again = port.reopen ? () => port.reopen!() : this.again;
     if (this.ffw!.is_empty()) return this.handBack(port);
     // the stamp's restart switched the radio off (UPD-31.3)
-    const t2 = await this.powerOn("Ferrite with its parts");
+    const t2 = await this.powerOn("Ferrite with its parts", true);
     const l2 = new Link(t2);
     try {
       await l2.open();
