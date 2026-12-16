@@ -1744,9 +1744,12 @@ mod tests {
         let beep = item(&v, "0 7 5 1");
         assert_eq!((beep.name.as_str(), beep.sub.as_str(), beep.value.as_str()), ("Key beep", "Sounds", "Off"));
         assert_eq!(beep.choices, ["Off", "On"]);
-        let mic = item(&v, "0 8 3");
+        let mic = item(&v, "0 8 3 1");
         assert_eq!((mic.kind, mic.value.as_str()), (Kind::Level, "7"));
         assert_eq!(mic.choices, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], "VOX-15.3: 10-12 for quiet mics");
+        // VOX-15.4 (ferrite#642): Speaker mic gain beside it, 9 by default, the same range
+        let spk = item(&v, "0 8 3 2");
+        assert_eq!((spk.kind, spk.value.as_str(), spk.choices.len()), (Kind::Level, "9", 12));
         let tot = item(&v, "0 8 1");
         assert_eq!(tot.kind, Kind::Level);
         assert_eq!((tot.choices.first().unwrap().as_str(), tot.choices.last().unwrap().as_str()), ("30 s", "600 s"));
