@@ -21,7 +21,7 @@
         stock's menu icons) through a read-only reader image, and nothing is written until you have saved that backup.
         Then Ferrite's image goes in through Radtel's bootloader, and its SPI parts once it runs.
       </p>
-      <p class="sub">Each time the bootloader finishes, the radio switches itself off: Console beeps and says when to press its power key.</p>
+      <p class="sub">Each time the bootloader finishes, the radio switches itself off: Console beeps and says when to press and hold its power key (until the boot screen shows).</p>
       <div class="row">
         <button class="btn primary" onclick={() => W.start("install")}>{started && R.step.install !== "done" ? "Continue install…" : "Start install…"}</button>
       </div>

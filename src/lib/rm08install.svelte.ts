@@ -749,7 +749,7 @@ class Rm08Install {
         // an opening of a device that went meanwhile (stock's start shows the device, drops it a second later and
         // shows it again) may never settle: each try has 5 s
         const again = this.again;
-        return await new Promise<ReportPort>((ok, no) => {
+        const p = await new Promise<ReportPort>((ok, no) => {
           const timer = setTimeout(() => no(new Error("The RM-08's USB device didn't open.")), 5000);
           again().then(
             (p) => {
@@ -762,7 +762,11 @@ class Rm08Install {
             },
           );
         });
+        // the next find starts from this device: the one just gone is never taken again
+        if (p.reopen) this.again = () => p.reopen!();
+        return p;
       } catch (e) {
+        if (String(e) !== String(last)) debugLog(`rm08 reopen: ${(e as Error).message}`);
         last = e;
         await sleep(500);
       }
@@ -778,8 +782,8 @@ class Rm08Install {
     // both ways.
     const ask = () =>
       (this.prompt = restart
-        ? "The radio restarts; if it switched off, press its power key."
-        : `The radio switched itself off (its restart drops the power). Press its power key: it starts ${what}.`);
+        ? "The radio restarts; if it switched off, press and hold its power key until the boot screen shows."
+        : `The radio switched itself off (its restart drops the power). Press and hold its power key until the boot screen shows: it starts ${what}.`);
     const later = restart ? setTimeout(ask, 6000) : null;
     if (!restart) ask();
     this.message = `Waiting for ${what}…`;
@@ -812,8 +816,34 @@ class Rm08Install {
     }
   }
 
+  /** The wizard's Connect with USB: the page's grant (the chooser when none), then what runs on the radio, told
+   *  apart by the job's own ways: the reader left running (a reload mid-backup), else Ferrite, stock or the
+   *  bootloader. Never the top bar's connection, whose handshake would cross the job's on the one device (the bench,
+   *  Dec 15, 2026: the reader's help garbled, then a closed device kept for every Try again). */
+  async detect() {
+    if (this.running || this.finding) return;
+    const hid = webHid();
+    if (!hid) return radio.connect("usb");
+    this.finding = (async () => {
+      try {
+        const mine = (await hid.getDevices()).filter((d) => FILTERS.some((f) => f.vendorId === d.vendorId && f.productId === d.productId));
+        if (!mine.length && !(await hid.requestDevice({ filters: FILTERS })).length) return;
+        if (!(await this.findRunning("reader"))) await this.findOnUsb();
+      } catch (e) {
+        debugLog(`rm08 detect: ${(e as Error).message}`);
+      }
+    })();
+    try {
+      await this.finding;
+    } finally {
+      this.finding = null;
+    }
+  }
+  finding = $state<Promise<void> | null>(null);
+
   private async run(job: Exclude<Job, "">, f: () => Promise<void>) {
     if (this.running) return;
+    if (this.finding) await this.finding.catch(() => {});
     this.running = job;
     this.cut = "";
     writeJob(job);
@@ -833,6 +863,13 @@ class Rm08Install {
       // A session Console took for the job (Ferrite's) is let go: the radio is found again by the Firmware page's
       // ways (it may wait in its bootloader); an image of ours still running stays for the next try.
       if (!this.t) await this.release(false).catch(() => {});
+      // An image Console held stays on the radio, but its device may be gone or closed (a reload, a crossed
+      // handshake): the next try finds it again (findRunning) instead of writing to a dead port.
+      else if (this.tIs) {
+        await this.t.close().catch(() => {});
+        this.t = null;
+        this.tIs = "";
+      }
     } finally {
       this.running = "";
       this.message = "";
@@ -1298,7 +1335,7 @@ class Rm08Install {
 
   /** The owner switches the radio on: stock answers the handshake (Console lets it go from its CPS mode again). */
   private async stockOn() {
-    this.prompt = "The radio switched itself off. Press its power key: it starts its stock firmware.";
+    this.prompt = "The radio switched itself off. Press and hold its power key until the boot screen shows: it starts its stock firmware.";
     this.message = "Waiting for the stock firmware…";
     const end = performance.now() + POWER_MS;
     while (performance.now() < end) {

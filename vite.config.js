@@ -65,7 +65,8 @@ export default defineConfig(({ mode }) => ({
   resolve: { alias: { "@ferrite": ferrite } },
   clearScreen: false,
   // Tauri's dev server convention: a fixed port the shell loads (src-tauri/tauri.conf.json devUrl).
-  server: { port: 1420, strictPort: true, fs: { allow: [".", ferrite] } },
+  // test reports and builds written beside the sources must not reload an open Console mid-job (a backup lost, Dec 15, 2026)
+  server: { port: 1420, strictPort: true, fs: { allow: [".", ferrite] }, watch: { ignored: ["**/playwright-report/**", "**/test-results/**", "**/dist/**", "**/console-shots/**", "**/target/**"] } },
   build: {
     ...(mode === "single"
       ? { target: "es2022", outDir: "dist-single", assetsInlineLimit: 100_000_000, copyPublicDir: false }

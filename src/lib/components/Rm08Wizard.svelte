@@ -82,7 +82,7 @@
     <span class="sub">Your radio:</span> <span data-k="rm08-wizard-radio">{radioLine}</span>
     {#if !fw && !R.running && !R.holding && radio.phase === "idle"}
       <span class="connect">
-        {#if avail.usb === true}<button class="btn" onclick={() => radio.connect("usb")}>Connect with USB</button>{/if}
+        {#if avail.usb === true}<button class="btn" disabled={!!R.finding} onclick={() => R.detect()}>{R.finding ? "Looking…" : "Connect with USB"}</button>{/if}
         {#if bridge}<button class="btn" onclick={() => radio.connectBridge()}>Bridge</button>{/if}
       </span>
     {/if}
@@ -151,7 +151,7 @@
         <ul class="notes">
           <li>Connect the RM-08's USB-C DATA port to this computer and keep it on a 13.8 V supply.</li>
           <li>Console first backs up the whole radio (its SPI flash, and the MCU's flash with stock's menu icons) with a read-only reader. Nothing is written until you have saved that backup.</li>
-          <li>Each time the bootloader finishes, the radio switches itself off: Console beeps and says when to press its power key. On stock, it asks you to hold EXIT and BAND while you switch the radio on.</li>
+          <li>Each time the bootloader finishes, the radio switches itself off: Console beeps and says when to press and hold its power key (until the boot screen shows). On stock, it asks you to hold EXIT and BAND while you switch the radio on.</li>
         </ul>
         {@render theRadio()}
         {#if !R.reader}
@@ -294,7 +294,7 @@
       {:else if at === 1}
         <h3>Update to Ferrite {R.ffwSummary?.version ?? ""}</h3>
         {#if R.running !== "update"}
-          <p class="sub">The radio switches itself off after the image: Console beeps and says when to press the power key. After the parts it restarts; press the power key only if it switched off.</p>
+          <p class="sub">The radio switches itself off after the image: Console beeps and says when to press and hold the power key (until the boot screen shows). After the parts it restarts; press the power key only if it switched off.</p>
           {@render theRadio()}
           {#if volts.level === "refuse"}
             <p class="bad" role="alert" data-k="rm08-supply">{volts.text}</p>

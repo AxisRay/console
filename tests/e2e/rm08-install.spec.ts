@@ -78,7 +78,7 @@ async function startBackup(page: Page, info: TestInfo, name: string) {
   await atStep(page, "install", 1);
   await wiz(page).getByRole("button", { name: "Back up", exact: true }).click();
   const prompt = page.locator('[data-k="rm08-power"]');
-  await expect(prompt).toContainText(/hold EXIT and BAND|Press its power key: it starts the reader/, { timeout: 30_000 });
+  await expect(prompt).toContainText(/hold EXIT and BAND|until the boot screen shows: it starts the reader/, { timeout: 30_000 });
   return prompt;
 }
 
@@ -89,7 +89,7 @@ async function backUp(page: Page, info: TestInfo, name: string): Promise<Buffer>
     await shots(page, info, `${name}-keys`);
     writeFileSync(`${statePath}.keys`, "");
   }
-  await expect(prompt).toContainText("Press its power key: it starts the reader", { timeout: 120_000 });
+  await expect(prompt).toContainText("until the boot screen shows: it starts the reader", { timeout: 120_000 });
   await shots(page, info, `${name}-power`);
   // done: the wizard moves on to Save the backup by itself
   await atStep(page, "install", 2, 240_000);

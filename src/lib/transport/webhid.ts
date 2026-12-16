@@ -84,8 +84,11 @@ export class WebHidPort implements ReportPort {
    *  a new device object, so the one 2E3C:5745 there is. Throws while none is. */
   async reopen(): Promise<WebHidPort> {
     const all = (await this.hid.getDevices()).filter((d) => d.vendorId === VID && d.productId === PID);
-    const d = all.includes(this.device) ? this.device : all.length === 1 ? all[0] : undefined;
-    if (!d) throw new Error(all.length ? "More than one RM-08 is connected: pick one." : "The RM-08 isn't back yet.");
+    // A device that came since is the radio back (the old object can still be listed for a moment after it went,
+    // and an open of it never settles: the bench, Dec 15, 2026, the stock wait after Back to stock).
+    const fresh = all.filter((d) => d !== this.device);
+    const d = fresh.length === 1 ? fresh[0] : fresh.length === 0 && all.length === 1 ? all[0] : undefined;
+    if (!d) throw new Error(fresh.length ? "More than one RM-08 is connected: pick one." : "The RM-08 isn't back yet.");
     return WebHidPort.from(this.hid, d);
   }
 
