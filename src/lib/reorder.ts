@@ -47,3 +47,10 @@ export function spanText(nums: number[]): string {
   const hi = Math.max(...nums);
   return lo === hi ? String(lo) : `${lo}–${hi}`;
 }
+
+/** ferrite#617: the number a row's "Insert channel above" takes (`n`: the row's number; `used`: every channel number
+ *  in the table). The free number just above the row when there is one (nothing moves), else the row's own number
+ *  (the row and the ones after it move along as far as a gap). "Below" is always `n + 1`. */
+export function insertAboveAt(used: Iterable<number>, n: number): number {
+  return n > 1 && !new Set(used).has(n - 1) ? n - 1 : n;
+}

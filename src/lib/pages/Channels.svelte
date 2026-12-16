@@ -26,6 +26,7 @@
   import { DEV_TOOLS } from "../devtools";
   import { channelChoices, loadCore, type Channel, type Choices } from "../core";
   import { SORTS, sortChannels, sortKey } from "../chansort";
+  import { insertAboveAt } from "../reorder";
   import { FIND_HELP, matchesFind, parseFind } from "../chanfind";
 
   /** A per-viewer preference (localStorage may be blocked: then it's just not kept). */
@@ -762,10 +763,11 @@
 {#if rowMenu}
   {@const n = rowMenu.n}
   {@const row = t.channels.find((c) => c.number === n)}
+  {@const above = insertAboveAt(t.channels.map((c) => c.number), n)}
   {@const group = selected.has(n) && selected.size > 1 ? [...selected].sort((a, b) => a - b) : [n]}
   <div class="rowmenu" role="menu" aria-label={`Channel ${n}`} style:left={`${Math.min(rowMenu.x, window.innerWidth - 250)}px`} style:top={`${Math.min(rowMenu.y, window.innerHeight - 215)}px`}>
-    <button role="menuitem" disabled={busy || n <= 0} onclick={() => insertAt(n, row?.zone ?? null)}>
-      <b>Insert channel above</b><span>A new channel at {n}; this one and the ones after it move along as far as a gap</span>
+    <button role="menuitem" disabled={busy || n <= 0} onclick={() => insertAt(above, row?.zone ?? null)}>
+      <b>Insert channel above</b><span>A new channel at {above}{above === n ? "; this one and the ones after it move along as far as a gap" : ""}</span>
     </button>
     <button role="menuitem" disabled={busy || n >= (choices?.maxChannels ?? 4000)} onclick={() => insertAt(n + 1, row?.zone ?? null)}>
       <b>Insert channel below</b><span>A new channel at {n + 1}{t.channels.some((c) => c.number === n + 1) ? "; the ones after it move along as far as a gap" : ""}</span>

@@ -1,7 +1,7 @@
 // src/lib/reorder.ts: moving a channel in the table or in its zone, and moving a zone: which numbers change.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { moveMap, orderMap, spanText, zoneMap } from "../../src/lib/reorder.ts";
+import { insertAboveAt, moveMap, orderMap, spanText, zoneMap } from "../../src/lib/reorder.ts";
 
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const pairs = (m: Map<number, number>) => [...m].sort((x, y) => x[0] - y[0]);
@@ -57,4 +57,15 @@ test("zones: the moved one and the ones it passes", () => {
 test("the notice's span", () => {
   assert.equal(spanText([5, 6, 7]), "5–7");
   assert.equal(spanText([9]), "9");
+});
+
+test("insert above (ferrite#617): the free number just above the row, nothing moves", () => {
+  // The report: 3996 used, 3995 free: Insert above 3996 offered 3996 (moving it along) where 3995 was expected.
+  assert.equal(insertAboveAt([3990, 3996, 3997], 3996), 3995);
+  assert.equal(insertAboveAt([5], 5), 4);
+});
+
+test("insert above: the row's own number when the one above is used (the row moves along), or at channel 1", () => {
+  assert.equal(insertAboveAt([950, 951, 952, 953, 960], 951), 951);
+  assert.equal(insertAboveAt([1, 2, 3], 1), 1);
 });
