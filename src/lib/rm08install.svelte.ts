@@ -1334,19 +1334,84 @@ class Rm08Install {
   }
 
   /** The owner switches the radio on: stock answers the handshake (Console lets it go from its CPS mode again). */
+  /** The stock wait's ways out (the bench, Dec 15, 2026: stock on and its screen up, but Console never saw the
+   *  device again): the chooser (a device this page can't see without it), or the owner's word that the radio
+   *  shows stock (its image was taken whole by the bootloader already). */
+  stockStuck = $state(false);
+  private stockSaid = false;
+  private stockPicked: ReportPort | null = null;
+
+  /** From the stock wait's "Find my radio" (a click: the chooser). */
+  async pickStock() {
+    const hid = webHid();
+    if (!hid) return;
+    try {
+      const got = await hid.requestDevice({ filters: FILTERS });
+      if (got.length) this.stockPicked = await WebHidPort.from(hid, got[0]);
+    } catch (e) {
+      debugLog(`rm08 pickStock: ${(e as Error).message}`);
+    }
+  }
+
+  /** From the stock wait's "It shows stock's screen". */
+  stockShown() {
+    this.stockSaid = true;
+  }
+
   private async stockOn() {
     this.prompt = "The radio switched itself off. Press and hold its power key until the boot screen shows: it starts its stock firmware.";
     this.message = "Waiting for the stock firmware…";
-    const end = performance.now() + POWER_MS;
+    this.stockStuck = false;
+    this.stockSaid = false;
+    this.stockPicked = null;
+    const started = performance.now();
+    const end = started + POWER_MS;
+    let seen = 0;
+    try {
+      return await this.stockWait(end, () => {
+        const now = performance.now();
+        if (now - started > 20_000) this.stockStuck = true;
+        if (now - seen > 10_000) {
+          seen = now;
+          void webHid()
+            ?.getDevices()
+            .then((all) => debugLog(`rm08 stockOn: ${all.length} device(s) this page sees: ${all.map((d) => `${d.productName}${d.opened ? " (open)" : ""}`).join(", ")}`))
+            .catch(() => {});
+        }
+      });
+    } finally {
+      this.stockStuck = false;
+    }
+  }
+
+  private async stockWait(end: number, tick: () => void) {
     while (performance.now() < end) {
-      const p = await this.reopen(Math.max(1000, end - performance.now()));
+      tick();
+      if (this.stockSaid) {
+        this.prompt = "";
+        this.lines.push("You saw stock's screen on the radio: done (Console didn't find it on USB).");
+        return;
+      }
+      let p: ReportPort;
+      if (this.stockPicked) {
+        p = this.stockPicked;
+        this.stockPicked = null;
+        if (p.reopen) this.again = () => p.reopen!();
+      } else {
+        try {
+          p = await this.reopen(3000);
+        } catch {
+          continue;
+        }
+      }
       let t: HidTransport | null = null;
       try {
         t = await HidTransport.open(p);
       } catch (e) {
         debugLog(`rm08 stockOn: ${e instanceof UsbOpenError ? e.firmware : "other"}: ${(e as Error).message}`);
         if (!(e instanceof UsbOpenError)) {
-          await p.close().catch(() => {});
+          // (a close of a device already gone may never settle)
+          await Promise.race([p.close().catch(() => {}), sleep(2000)]);
           await sleep(500); // the device that went with the restart, or not up yet
           continue;
         }

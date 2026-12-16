@@ -137,6 +137,13 @@
       <div class="act" role="alert" data-k="rm08-power">
         <p class="act-head">Your turn</p>
         <p>{R.prompt}</p>
+        {#if R.stockStuck}
+          <p class="sub">Is the radio on and showing its stock screen, but Console hasn't noticed?</p>
+          <p>
+            <button class="btn" data-k="rm08-stock-pick" onclick={() => R.pickStock()}>Find my radio</button>
+            <button class="btn quiet" data-k="rm08-stock-shown" onclick={() => R.stockShown()}>It shows stock's screen: finish</button>
+          </p>
+        {/if}
       </div>
     {/if}
     {#if W.resumed && R.cut && !busy}
@@ -214,16 +221,13 @@
           {#if R.leftover && !R.ferriteIn}
             <label class="tick"><input type="checkbox" bind:checked={R.eraseOk} aria-label="Erase the earlier install's data" /> Erase the earlier install's data first (settings, channels, logs; not calibration, the trims, the SSB patch or the parts), with the restorer image.</label>
           {/if}
-          {#if !R.ferriteIn}
-            <label class="tick" data-k="rm08-install-supply"><input type="checkbox" bind:checked={supply} aria-label="The supply gives 13.8 V" /> The radio is on a 13.8 V supply (at least 11.5 V) that won't be switched off during the install.</label>
-          {/if}
           {#if R.installBlock}<p class="sub" data-k="rm08-install-block">{R.installBlock}</p>{/if}
           {@render theRadio()}
         {/if}
         {@render progress("install")}
         {@render nav({
           label: R.ferriteIn ? "Finish the install (its SPI parts)" : R.step.install === "failed" ? "Try again" : "Install Ferrite",
-          disabled: !!R.installBlock || (!supply && !R.ferriteIn),
+          disabled: !!R.installBlock, // no supply tick (Alex, Dec 15, 2026): the 13.8 V line is on the steps' page
           run: () => R.install(),
         })}
       {:else}

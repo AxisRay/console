@@ -138,8 +138,6 @@ test("rm08: backup, install (English built in), update, back to stock", async ({
   await expect(w.locator('[data-k="rm08-language"]')).toContainText("aren't offered yet");
   await expect(w.getByLabel("Language pack")).toHaveCount(0);
   await expect(w.locator('[data-k="rm08-ffw-summary"]')).not.toContainText("lang-");
-  await expect(w.getByRole("button", { name: "Install Ferrite" })).toBeDisabled(); // the supply not confirmed
-  await w.getByLabel("The supply gives 13.8 V").check();
   await shots(page, info, "rm08-install-ready");
   await w.getByRole("button", { name: "Install Ferrite" }).click();
   await expect(page.locator('[data-k="rm08-power"]')).toContainText("it starts Ferrite", { timeout: 60_000 });
@@ -242,7 +240,6 @@ test("rm08: a language pack the core planned is written into the language region
   await chooseFfw(page);
   await page.evaluate(() => (window as any).ferrite.rm08install.chooseLanguage("fr"));
   await expect(w.locator('[data-k="rm08-ffw-summary"]')).toContainText("lang-fr");
-  await w.getByLabel("The supply gives 13.8 V").check();
   await w.getByRole("button", { name: "Install Ferrite" }).click();
   await atStep(page, "install", 4, 180_000);
   await expect(status(page)).toContainText("Connected: Bridge (RM-08 USB", { timeout: 30_000 });
@@ -265,7 +262,6 @@ test("rm08: a chip with an earlier install's data: the restorer erases it first 
   await backUp(page, info, "rm08-clean");
   const w = wiz(page);
   await chooseFfw(page);
-  await w.getByLabel("The supply gives 13.8 V").check();
   await expect(w.locator('[data-k="rm08-install-block"]')).toContainText("Tick the box to erase");
   await w.getByLabel("Erase the earlier install's data").check();
   await shots(page, info, "rm08-clean-ready");
