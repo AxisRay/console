@@ -12,6 +12,8 @@ export type FlavourInfo = {
   about: string;
   /** The radios it is built for (model slugs, core/src/model.rs), when a release file doesn't say. */
   models: string[];
+  /** Beside the version at the top ("0.9.15 XL"); none for the standard flavour. */
+  tag?: string;
   /** Its name inside a sentence, when that differs ("This switches your radio to standard Ferrite."). */
   inText?: string;
   /** How its screen differs from the radio's standard one where Live View draws the readback (ReadbackScreen):
@@ -25,7 +27,7 @@ export type FlavourInfo = {
 export const FLAVOURS: Record<string, FlavourInfo> = {
   "": { name: "Standard", about: "Ferrite as it comes", models: ["rt950", "rm08"], inText: "standard Ferrite" },
   // ferrite-ui fonts.rs `ui-rt950xl`: BODY UI_16, BODY_B UI_16B, TITLE UI_20B, MENU UI_18B; SBAR_H 23, HINT_H 24
-  xl: { name: "Ferrite XL", about: "Larger 16 px text, for easier reading", models: ["rt950"], screen: { fonts: [16, 16, 20, 18], bar: 23, hints: 24 } },
+  xl: { name: "Ferrite XL", tag: "XL", about: "Larger 16 px text, for easier reading", models: ["rt950"], screen: { fonts: [16, 16, 20, 18], bar: 23, hints: 24 } },
 };
 
 /** UPD-37: a flavour's slug (as ffw.py and core/src/ffw.rs check it); "" (standard) is never one. */
@@ -138,6 +140,13 @@ export function releaseFor(releases: Releases, model: string, flavour: string): 
 
 /** UPD-37: the line shown before anything is written when an update would change the radio's flavour (`from`, what
  *  HELLO says it runs) to the file's (`to`); "" when it stays. */
+/** UPD-37: the flavour's mark beside the radio's version at the top ("XL"): its table tag, an unknown slug in capitals,
+ *  nothing for the standard flavour. */
+export function flavourTag(slug: string): string {
+  if (!slug) return "";
+  return FLAVOURS[slug]?.tag ?? slug.toUpperCase();
+}
+
 export function switchLine(from: string, to: string): string {
   if (from === to) return "";
   return `This switches your radio to ${FLAVOURS[to]?.inText ?? flavourName(to)}. Your channels and settings stay.`;

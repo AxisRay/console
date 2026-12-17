@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  flavourTag,
   feedReleases,
   flavourName,
   flavourProblem,
@@ -103,4 +104,10 @@ test("flavours: the switch line, and a release that isn't the flavour it was off
   assert.equal(switchLine("", "big"), "This switches your radio to big. Your channels and settings stay.");
   assert.equal(flavourProblem("xl", "xl"), "");
   assert.match(flavourProblem("", "xl"), /Standard, not the Ferrite XL release/);
+});
+
+test("UPD-37: the flavour's mark beside the version", () => {
+  assert.equal(flavourTag(""), "");
+  assert.equal(flavourTag("xl"), "XL");
+  assert.equal(flavourTag("big"), "BIG", "an unknown slug in capitals");
 });

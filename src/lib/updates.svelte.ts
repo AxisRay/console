@@ -6,7 +6,9 @@ import { olderThan } from "./version";
 import { isFeed, type Feed } from "./feed";
 import { CONSOLE_VERSION } from "./codeplug.svelte";
 
-export const UPDATES_ON = true;
+// VITE_NO_FEED=1 (a test server: a branch's Console older than the released one, which would otherwise ask to be
+// updated first, UPD-30) leaves the feed out.
+export const UPDATES_ON = import.meta.env.VITE_NO_FEED !== "1";
 
 /** UPD-25: the feed naming the latest Ferrite (and Console), served with CORS so the web build can read it too. */
 export const FEED = "https://ferritefw.dev/releases/latest.json";

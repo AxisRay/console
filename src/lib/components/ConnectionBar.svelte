@@ -10,6 +10,7 @@
   import { DEV_TOOLS } from "../devtools";
   import { isTauri } from "../transport/native";
   import { olderThan } from "../version";
+  import { flavourTag } from "../flavours";
   import { appUpdate, CONSOLE_DOWNLOADS } from "../updates.svelte";
 
   // The development bridge (tools/bridge.py) and the demo radio: developer builds only (devtools.ts).
@@ -71,7 +72,7 @@
     {#if radio.phase === "connected" && radio.info}
       <!-- The radio in one line; its full details open from Live View's Radio button. -->
       <span class="strip"
-        >{[radio.info.callsign || "no callsign", radio.info.firmware, radio.info.build?.name, radio.kind === "cable" && radio.baud ? `${radio.baud} baud` : ""].filter(Boolean).join(" · ")}</span
+        >{[radio.info.callsign || "no callsign", [radio.info.firmware, flavourTag(radio.hello?.flavour ?? "")].filter(Boolean).join(" "), radio.info.build?.name, radio.kind === "cable" && radio.baud ? `${radio.baud} baud` : ""].filter(Boolean).join(" · ")}</span
       >
       {#if radio.info.build?.unofficial}
         <!-- SELF-5.1 (decision 466): not an official Ferrite release -->
