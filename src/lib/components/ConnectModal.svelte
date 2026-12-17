@@ -5,6 +5,7 @@
   import { radio } from "../radio.svelte";
   import type { TransportKind } from "../transport";
   import { DEV_TOOLS } from "../devtools";
+  import { RM08_BUILD } from "../rm08build";
   import Wordmark from "./Wordmark.svelte";
   import NativePicker from "./NativePicker.svelte";
   import { picker } from "../picker.svelte";
@@ -21,7 +22,7 @@
     { kind: "cable", name: "Cable", line: "The programming cable. Everything works over it, firmware updates too." },
     { kind: "bluetooth", name: "Bluetooth", line: "No cable: Live View, channels, settings and APRS." },
     // The RM-08's USB-C DATA port (WebHID, or the desktop app's hidapi): offered only where it can open.
-    ...(avail.usb === true ? [{ kind: "usb" as TransportKind, name: "USB (RM-08)", line: "The RM-08's USB-C DATA port: Live View, reading, firmware updates." }] : []),
+    ...(RM08_BUILD && avail.usb === true ? [{ kind: "usb" as TransportKind, name: "USB (RM-08)", line: "The RM-08's USB-C DATA port: Live View, reading, firmware updates." }] : []),
     ...(DEV_TOOLS ? [{ kind: "demo" as TransportKind, name: "Demo radio", line: "A simulated radio (developer builds)." }] : []),
   ];
 
@@ -44,13 +45,14 @@
   function rm08Install() {
     radio.error = "";
     location.hash = "#/install";
-    rm08wizard.start("install");
+    if (RM08_BUILD) rm08wizard.start("install");
     onclose();
   }
 
   /** The bootloader's choice made: its wizard opens (at its first step). */
   function picked() {
     radio.error = "";
+    if (!RM08_BUILD) return;
     location.hash = rm08wizard.kind === "update" ? "#/firmware" : rm08wizard.kind === "restore" ? "#/restore" : "#/install";
     onclose();
   }
@@ -92,7 +94,7 @@
         {/each}
       </div>
       {#if radio.phase === "connecting"}<p class="busy" role="status">Connecting…</p>{/if}
-      {#if radio.usbFound && radio.phase === "idle"}
+      {#if RM08_BUILD && radio.usbFound && radio.phase === "idle"}
         <div class="found" role="alert" data-k="usb-found">
           {#if radio.usbFound.firmware === "stock"}
             <p><strong>This RM-08 runs its stock firmware.</strong> Console let it go from the programming mode the connection put it in.</p>

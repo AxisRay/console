@@ -5,6 +5,7 @@
   // toolbar above the radio; the radio's details and the keyboard help open as pop-overs (Alex, Oct 20). Tune from
   // map opens Near me's map (the channel library's dialog): a frequency clicked tunes the active slot (Alex, Oct 31).
   import RadioFace from "../components/RadioFace.svelte";
+  import { RM08_BUILD } from "../rm08build";
   import Rm08Face from "../components/Rm08Face.svelte";
   import ReadbackScreen from "../components/ReadbackScreen.svelte";
   import Rm08Mirror from "../components/Rm08Mirror.svelte";
@@ -56,7 +57,7 @@
   // The connected radio's screen (the RT-950 Pro's 240 x 320 until a radio says otherwise) and face.
   const screenW = $derived(radio.model?.screen[0] ?? 240);
   const screenH = $derived(radio.model?.screen[1] ?? 320);
-  const rm08 = $derived(radio.model?.slug === "rm08");
+  const rm08 = $derived(RM08_BUILD && radio.model?.slug === "rm08");
   // The RM-08's Ferrite sends no readback: over its USB cable the screen is the pixel mirror (LINK-80).
   const mirrorLink = $derived(connected && rm08 ? radio.usbLink() : null);
   const asleep = $derived(connected && Number(radio.ui?.state?.dark) === 1);
@@ -309,7 +310,7 @@
   <div class="stage">
     <section class="radio" aria-label="The radio" bind:this={area}>
       {#snippet screen()}
-        {#if rm08 && mirrorLink}
+        {#if RM08_BUILD && rm08 && mirrorLink}
           <Rm08Mirror link={mirrorLink} w={screenW} h={screenH} />
         {:else if radio.ui && connected}
           <ReadbackScreen ui={radio.ui} w={screenW} h={screenH} flavour={radio.hello?.flavour ?? ""} />
@@ -333,7 +334,7 @@
       {#if showKeypad}
         <!-- The whole radio scales as one (keys and knob with the screen), drawn at 1.5x and zoomed to fit. -->
         <div style:zoom={fit / 1.5}>
-          {#if rm08}<Rm08Face {screen} scale={1.5} disabled={!connected} {asleep} />{:else}<RadioFace {screen} scale={1.5} disabled={!connected} {asleep} />{/if}
+          {#if RM08_BUILD && rm08}<Rm08Face {screen} scale={1.5} disabled={!connected} {asleep} />{:else}<RadioFace {screen} scale={1.5} disabled={!connected} {asleep} />{/if}
         </div>
       {:else}
         <div class="bare" onwheel={wheel} title={asleep ? "The radio's screen is dark" : undefined} class:asleep style:width={`${screenW * fit}px`} style:height={`${screenH * fit}px`}>

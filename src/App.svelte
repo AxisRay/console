@@ -14,6 +14,7 @@
   import { isTauri } from "./lib/transport/native";
   import { demoRadio } from "./lib/transport/demo";
   import { DEV_TOOLS } from "./lib/devtools";
+  import { RM08_BUILD } from "./lib/rm08build";
   import Wordmark from "./lib/components/Wordmark.svelte";
   import LiveView from "./lib/pages/LiveView.svelte";
   import About from "./lib/pages/About.svelte";
@@ -156,22 +157,22 @@
   });
 
   // The RM-08's wizard prompts with a beep: audio unlocks on the page's first gesture.
-  armAudio();
+  if (RM08_BUILD) armAudio();
   // While an RM-08 job holds the radio, Console stays on its page (the wizard covers the rest).
-  route.hold = () => !!rm08install.running;
+  if (RM08_BUILD) route.hold = () => !!rm08install.running;
 
   loadCore().catch((e) => (coreError = `The core didn't load: ${e.message}`));
 
   // ?demo connects the demo radio at once; ?demo&press=MENU,DOWN then presses keys (NAME:long for a long one), one
   // every 300 ms: for trying the UI and for scripted checks. window.ferrite is the same for browser automation.
   const params = new URLSearchParams(location.search);
-  (window as unknown as { ferrite: unknown }).ferrite = { rm08panel, rm08install, radio, channels, library, settings, firmware, install, aprs, aprsSettings, activity, contacts, lists, migrate, satellites, debugLines, devOpts };
+  (window as unknown as { ferrite: unknown }).ferrite = { ...(RM08_BUILD ? { rm08panel, rm08install } : {}), radio, channels, library, settings, firmware, install, aprs, aprsSettings, activity, contacts, lists, migrate, satellites, debugLines, devOpts };
   /** The sidebar's "N unwritten": the edits each section holds that aren't on the radio yet. */
   const unwritten = (id: string) =>
     id === "channels" ? channels.pending : id === "settings" ? settings.dirty.size + lists.dtmf.pending : id === "aprs" ? lists.quick.pending + lists.waypoints.pending : id === "decoders" ? lists.pager.pending : 0;
   if (DEV_TOOLS && params.has("demo")) {
     // ?demo=rm08: the demo radio as an RM-08 (the RM-08's core, its screen, keys and supply)
-    demoRadio.model = params.get("demo") === "rm08" ? RM08 : RT950;
+    demoRadio.model = RM08_BUILD && params.get("demo") === "rm08" ? RM08 : RT950;
     void radio.connect("demo").then(async () => {
       for (const k of (params.get("press") ?? "").split(",").filter(Boolean)) {
         await new Promise((r) => setTimeout(r, 300));
@@ -184,14 +185,14 @@
 
   // The welcome (ConnectModal) on every visit, until a radio connects or the visitor closes it.
   // (Not over an RM-08 wizard a reload came back into.)
-  let welcome = $state(!params.has("demo") && location.hash !== "#install" && !rm08wizard.open);
+  let welcome = $state(!params.has("demo") && location.hash !== "#install" && !(RM08_BUILD && rm08wizard.open));
   let closedByConnect = false;
   $effect(() => {
     const up = radio.phase === "connected" || radio.phase === "outdated" || radio.phase === "updating";
     // Closed as soon as the port or radio is open (Live View says "Connecting…" meanwhile); a connect that then
     // fails before it's up brings the welcome back with the error.
     if (up) closedByConnect = false;
-    if (welcome && rm08wizard.open) welcome = false;
+    if (welcome && RM08_BUILD && rm08wizard.open) welcome = false;
     else if (welcome && (up || (radio.phase === "connecting" && radio.opened))) {
       welcome = false;
       closedByConnect = !up;
@@ -313,7 +314,7 @@
 {/if}
 
 <!-- The RM-08's install, update and Back to stock wizard: over every page, captive while a job runs. -->
-{#if rm08wizard.open}<Rm08Wizard />{/if}
+{#if RM08_BUILD && rm08wizard.open}<Rm08Wizard />{/if}
 
 <!-- The desktop app's port and radio picker, last so it sits over every wizard; inside the welcome while that's open. -->
 {#if isTauri() && (focus || !welcome)}<NativePicker />{/if}
