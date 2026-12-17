@@ -212,6 +212,9 @@ test("firmware: UPD-37 flavours: Update keeps the radio's flavour, another behin
   await expect(page.locator('[data-k="latest"]')).toHaveText("v0.0.1");
   await expect(page.locator('[data-k="flavour-grid"]')).toHaveCount(0);
   await expect(page.locator('[data-k="flavour-switch"]')).toHaveCount(0);
+  await expect(page.locator('[data-k="flavour-now"]')).toHaveText(/Standard\s*· stays Standard/); // said for the standard flavour too
+  await expect(page.locator('[data-k="flavour-change"]')).toContainText("Ferrite XL");
+  await expect(page.locator('[data-k="flavour-change"]')).toContainText("Early access");
   await page.locator('[data-k="flavour-change"]').click();
   const cards = page.locator('[data-k="flavour-card"]');
   await expect(cards.locator('[data-k="flavour-name"]')).toHaveText(["Standard", "Ferrite XL"]);
@@ -221,6 +224,7 @@ test("firmware: UPD-37 flavours: Update keeps the radio's flavour, another behin
   await cards.nth(1).click();
   await expect(page.locator('[data-k="flavour-switch"]')).toHaveText("This switches your radio to Ferrite XL. Your channels and settings stay.");
   await expect(page.locator('[data-k="latest"]')).toHaveText("v9.8.7 (Ferrite XL)");
+  await expect(page.locator('[data-k="flavour-now"]')).toHaveText(/Standard\s*→\s*Ferrite XL/);
   await page.locator('[data-k="flavour-keep"]', { hasText: "Keep Standard" }).click();
   await expect(page.locator('[data-k="flavour-grid"]')).toHaveCount(0);
   await expect(page.locator('[data-k="flavour-switch"]')).toHaveCount(0);

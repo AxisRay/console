@@ -119,6 +119,17 @@
     <dl class="facts">
       <dt>Your radio</dt>
       <dd data-k="now">{connected ? mine || "?" : "not connected"}{connected && firmware.radioFlavour ? ` (${flavourName(firmware.radioFlavour)})` : ""}</dd>
+      {#if connected && (flavours.length > 1 || firmware.radioFlavour)}
+        <!-- UPD-37: which flavour the radio runs and whether the update keeps it, said for the standard one too -->
+        <dt>Flavour</dt>
+        <dd data-k="flavour-now">
+          {#if firmware.target !== null && firmware.target !== firmware.radioFlavour}
+            <span class="fl">{flavourName(firmware.radioFlavour)}</span> → <span class="fl new">{flavourName(firmware.target)}</span>{#if flavourStage(firmware.target)} <span class="fm-stage">{flavourStage(firmware.target)}</span>{/if}
+          {:else}
+            <span class="fl">{flavourName(firmware.radioFlavour)}</span>{#if flavourStage(firmware.radioFlavour)} <span class="fm-stage">{flavourStage(firmware.radioFlavour)}</span>{/if} <span class="stays">· stays {flavourName(firmware.radioFlavour)}</span>
+          {/if}
+        </dd>
+      {/if}
       <dt>{chosen && firmware.check ? "Chosen file" : "Latest"}</dt>
       <dd data-k="latest">{latest || (missing ? "none of this flavour in this copy of Console" : "none in this copy of Console: choose a file under Advanced")}{!chosen && latest && firmware.flavour ? ` (${flavourName(firmware.flavour)})` : ""}{!chosen && firmware.bundled?.url ? " (downloaded from ferritefw.dev)" : ""}{chosen && firmware.ffwSummary ? ` (${flavourName(firmware.ffwSummary.ui ?? "")})` : ""}</dd>
     </dl>
@@ -138,7 +149,7 @@
       <!-- UPD-37 (Alex, Dec 17, 2026): in view but not in the way: a closed panel naming what else there is; open, the cards -->
       <button class="flavour-more" data-k="flavour-change" disabled={firmware.running} onclick={() => (changing = true)} aria-expanded="false">
         <span class="fm-title">Change flavour <span class="fm-chev" aria-hidden="true">▾</span></span>
-        <span class="fm-line">Also for this radio: {#each others as f, i (f)}{i ? ", " : ""}<strong>{flavourName(f)}</strong>{#if flavourStage(f)} <span class="fm-stage">{flavourStage(f)}</span>{/if}{/each}</span>
+        <span class="fm-line">Also for this radio:{#each others as f (f)}<span class="fm-item"><strong>{flavourName(f)}</strong>{#if flavourStage(f)}<span class="fm-stage">{flavourStage(f)}</span>{/if}</span>{/each}</span>
       </button>
     {/if}
     {#if firmware.switchLine}
@@ -359,15 +370,38 @@
     color: var(--blue);
   }
   .fm-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
     color: var(--sub);
     font-size: 14px;
   }
+  .fm-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text);
+  }
   .fm-stage {
-    font-size: 12px;
-    padding: 0 6px;
+    display: inline-block;
+    font-size: 11px;
+    line-height: 16px;
+    padding: 0 7px;
     border: 1px solid var(--amber);
     border-radius: 999px;
     color: var(--amber);
+    vertical-align: 1px;
+    white-space: nowrap;
+  }
+  .fl {
+    font-weight: 600;
+  }
+  .fl.new {
+    color: var(--blue);
+  }
+  .stays {
+    color: var(--sub);
   }
   .note {
     color: var(--amber);
