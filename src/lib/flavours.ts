@@ -39,7 +39,7 @@ export const FLAVOURS: Record<string, FlavourInfo> = {
     name: "Ferrite XL",
     tag: "XL",
     about: "Larger 16 px text, for easier reading",
-    text: "For eyes that find the standard text small. The text is larger (16 px, titles 20 px), so a menu shows six or seven rows and scrolls, a setting's help takes up to five lines, and a few short labels are left off where they don't fit. Your channels, settings and keys are the same as standard Ferrite.",
+    text: "For eyes that find the standard text small. The text is larger (16 px, titles 20 px), so a menu shows seven or eight rows and scrolls with a mark at the right, a setting's help takes four lines and the # help turns pages, and a few short labels are left off where they don't fit. Your channels, settings and keys are the same as standard Ferrite.",
     models: ["rt950"],
     screen: { fonts: [16, 16, 20, 18], bar: 23, hints: 24 },
   },
