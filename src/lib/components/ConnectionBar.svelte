@@ -5,6 +5,7 @@
   import { migrate } from "../migrate.svelte";
   import { rm08panel } from "../rm08panel.svelte";
   import { rm08install } from "../rm08install.svelte";
+  import { rm08touch } from "../rm08touch.svelte";
   import type { TransportKind } from "../transport";
   import { bridgeEnabled, bridgeUrl } from "../transport/bridge";
   import { DEV_TOOLS } from "../devtools";
@@ -109,6 +110,10 @@
           onclick={() => radio.connect(b.kind)}>{b.name}</button
         >
       {/each}
+      {#if RM08_BUILD}
+        <!-- The RM-08 through a Ferrite Touch panel, over the network (rm08touch.svelte.ts) -->
+        <button class="btn" disabled={held} title={held ? heldWhy : "Connect an RM-08 through a Ferrite Touch panel, over your network"} onclick={() => (rm08touch.open = true)}>Ferrite Touch</button>
+      {/if}
       {#if bridge}
         <button class="btn" disabled={held} title={held ? heldWhy : `Development bridge: ${bridgeUrl()} (tools/bridge.py)`} onclick={() => radio.connectBridge()}>Bridge</button>
       {/if}

@@ -104,7 +104,7 @@ function keepFirmware(name, rm08) {
 // imported (the wizard reads sessionStorage). So in that build an import of one from outside the RM-08's own files
 // gets an empty stand-in (its exports' names, each undefined), and the RM-08's wasm core (src/core-wasm/core-rm08.js,
 // 2 MB, behind useCoreFor's `if (RM08_BUILD)`) a stub: the bundler would still emit a dead import()'s chunk.
-const RM08_ENTRY = /\/src\/lib\/(rm08(panel|install|wizard)\.svelte\.ts|components\/(Rm08[^/]*|RadioChoice)\.svelte)$/;
+const RM08_ENTRY = /\/src\/lib\/(rm08(panel|install|wizard|touch)\.svelte\.ts|components\/(Rm08[^/]*|RadioChoice)\.svelte)$/;
 const RM08_OWN = /\/src\/lib\/(rm08[^/]*\.ts|components\/Rm08[^/]*\.svelte|components\/RadioChoice\.svelte)$/;
 function rm08Off(rm08) {
   const core = "\0ferrite-no-rm08-core";

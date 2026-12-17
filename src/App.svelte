@@ -4,6 +4,8 @@
   import { rm08install } from "./lib/rm08install.svelte";
   import { rm08wizard } from "./lib/rm08wizard.svelte";
   import Rm08Wizard from "./lib/components/Rm08Wizard.svelte";
+  import Rm08Touch from "./lib/components/Rm08Touch.svelte";
+  import { rm08touch } from "./lib/rm08touch.svelte";
   import { armAudio } from "./lib/attention";
   import { untrack } from "svelte";
   // The shell: the sidebar (the jobs, then More), the connection bar,
@@ -315,6 +317,7 @@
 
 <!-- The RM-08's install, update and Back to stock wizard: over every page, captive while a job runs. -->
 {#if RM08_BUILD && rm08wizard.open}<Rm08Wizard />{/if}
+{#if RM08_BUILD && rm08touch.open}<Rm08Touch />{/if}
 
 <!-- The desktop app's port and radio picker, last so it sits over every wizard; inside the welcome while that's open. -->
 {#if isTauri() && (focus || !welcome)}<NativePicker />{/if}

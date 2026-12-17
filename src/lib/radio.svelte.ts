@@ -13,6 +13,7 @@ import { BridgeTransport } from "./transport/bridge";
 import { HidTransport, UsbOpenError, type ReportPort } from "./transport/hidpipe";
 import { sleep } from "./transport/types";
 import { RM08_BUILD } from "./rm08build";
+import { rm08touch } from "./rm08touch.svelte";
 
 /** "updating": Firmware Update holds the cable (no link: the bootloader's protocol, or waiting for the restart).
  *  "outdated": the radio answered HELLO with another protocol (decision 385): the link stays open for Firmware Update
@@ -212,6 +213,7 @@ class Radio {
   async connect(kind: TransportKind) {
     this.stopRetry();
     this.bleSlowNext = false;
+    if (RM08_BUILD && kind === "usb") rm08touch.forget();
     return this.connectWith(() => provider.open(kind));
   }
 
@@ -219,6 +221,14 @@ class Radio {
   async connectBridge(url?: string) {
     this.stopRetry();
     return this.connectWith(() => BridgeTransport.open(url));
+  }
+
+  /** The RM-08 through a Ferrite Touch panel (rm08touch.svelte.ts): its relay carries the radio's USB reports, so it
+   *  is a USB connection as any (stock and the bootloader are told apart, and the Firmware page's ways take it). */
+  async connectTouch(address?: string, code?: string) {
+    if (!RM08_BUILD) return;
+    this.stopRetry();
+    return this.connectWith(async () => HidTransport.open(await rm08touch.port(address, code)));
   }
 
   /** Stop reconnecting (the bar's Stop, or another connection started). */

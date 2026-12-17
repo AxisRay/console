@@ -30,6 +30,12 @@ and timing). `--fake-rm08-mode stock` starts it as the stock app (for the backup
 WebSocket, as USB drops the device; the fake keeps its state for the next client. The test hooks below are the
 cable's only.
 
+`--touch [CODE]` (with --hid or --fake-rm08): the bridge answers as a Ferrite Touch panel's relay does (the RM-08's
+remote head, rm08remote main/web.c): the WebSocket at /bridge, ?token= checked against CODE when one is given,
+refusals as {"error": ...} then the close ("the panel's access code is needed in ?token=", "another Console (IP) has
+the radio", "no radio on the head's USB" with --touch-no-radio), and the hello's name "rm08head <USB product>". The
+e2e tests reach it through Console's Ferrite Touch dialog (tests/e2e/touch.spec.ts).
+
 Test hooks (the simulator only, never a radio): {"inject_event": [bytes]} sends Console an EVENT frame (LINK-46)
 with that payload as the radio's next one would come (an APRS station heard, which the headless simulator can't
 hear); {"drop_ui": N} drops the next N Live View events from the simulator (a lost update, LINK-48);
@@ -129,12 +135,14 @@ class Ws:
 
 
 async def handshake(r, w, allow_origins):
-    """Reads the HTTP upgrade; answers 101, or 403/400. Returns True when it is a WebSocket now."""
+    """Reads the HTTP upgrade; answers 101, or 403/400. Returns the request's path (with its query) when it is a
+    WebSocket now, else None."""
     try:
         head = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 5)
     except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
-        return False
+        return None
     lines = head.decode("latin-1").split("\r\n")
+    path = (lines[0].split(" ") + ["", ""])[1] or "/"
     hdr = {}
     for line in lines[1:]:
         if ":" in line:
@@ -145,13 +153,13 @@ async def handshake(r, w, allow_origins):
         log(f"refused a page from {origin} (only localhost pages; --allow-origin for others)")
         w.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
         await w.drain()
-        return False
+        return None
     key = hdr.get("sec-websocket-key")
     if not key or "websocket" not in hdr.get("upgrade", "").lower():
         body = b"Ferrite Console bridge: connect with a WebSocket.\n"
         w.write(b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
         await w.drain()
-        return False
+        return None
     accept = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest()).decode()
     w.write(
         (
@@ -160,7 +168,14 @@ async def handshake(r, w, allow_origins):
         ).encode()
     )
     await w.drain()
-    return True
+    return path
+
+
+def touch_code(s):
+    """The Ferrite Touch panel's reading of a typed access code (rm08remote main/access.c): either case, no dashes
+    or spaces, the dash put back after four."""
+    c = "".join(ch for ch in (s or "").upper() if ch not in "- ")
+    return c[:4] + "-" + c[4:] if len(c) > 4 else c
 
 
 class SerialTarget:
@@ -452,8 +467,11 @@ class LinkFrames:
 
 
 class Bridge:
-    def __init__(self, make_target, allow_origins, verbose, fakeboot_mode=None):
+    def __init__(self, make_target, allow_origins, verbose, fakeboot_mode=None, touch=None, product=None):
         self.make_target = make_target
+        # --touch: as a Ferrite Touch panel's relay (ws://HOST/bridge?token=CODE): its refusals, its hello's name
+        self.touch = touch
+        self.product = product
         self.allow_origins = set(allow_origins)
         self.verbose = verbose
         self.fakeboot_mode = fakeboot_mode
@@ -467,9 +485,17 @@ class Bridge:
     async def client(self, r, w):
         peer = w.get_extra_info("peername")
         try:
-            if not await handshake(r, w, self.allow_origins):
+            path = await handshake(r, w, self.allow_origins)
+            if path is None:
                 return
             ws = Ws(r, w)
+            if self.touch is not None:
+                why = self.touch_refusal(path, peer)
+                if why:
+                    log(f"refused {peer} as the panel would: {why}")
+                    await ws.send_json({"error": why})
+                    await ws.send(8, struct.pack(">H", 1000))
+                    return
             if self.busy:
                 log(f"refused {peer}: a client is connected already")
                 await ws.send(8, struct.pack(">H", 1013) + b"busy: one client at a time")
@@ -483,6 +509,21 @@ class Bridge:
             pass
         finally:
             w.close()
+
+    def touch_refusal(self, path, peer):
+        """The panel's reasons, in its words (rm08remote main/web.c, h_bridge), or None."""
+        from urllib.parse import parse_qs
+        u = urlparse(path)
+        if u.path != "/bridge":
+            return "not the relay: ws://HOST/bridge"
+        token = (parse_qs(u.query).get("token") or [""])[0]
+        if self.touch.get("code") and touch_code(token) != touch_code(self.touch["code"]):
+            return "the panel's access code is needed in ?token="
+        if self.busy:
+            return f"another Console ({peer[0] if peer else '?'}) has the radio"
+        if self.touch.get("no_radio"):
+            return "no radio on the head's USB"
+        return None
 
     async def relay(self, ws, peer):
         target = self.make_target()
@@ -579,7 +620,8 @@ class Bridge:
             await ws.send(8, struct.pack(">H", 1011))
             return
         log(f"{peer} connected; relaying to {target.kind} {target.name}")
-        await ws.send_json({"bridge": 1, "target": target.kind, "name": target.name, "baud": target.baud})
+        name = f"rm08head {self.product}" if self.touch is not None else target.name
+        await ws.send_json({"bridge": 1, "target": target.kind, "name": name, "baud": target.baud})
 
         async def from_ws():
             while True:
@@ -686,6 +728,11 @@ def main():
     ap.add_argument("--baud", type=int, default=115200, help="the serial rate to start at (default 115200)")
     ap.add_argument("--allow-origin", action="append", default=[], metavar="ORIGIN",
                     help="also allow pages from this origin (e.g. https://console.ferritefw.dev)")
+    ap.add_argument("--touch", nargs="?", const="", metavar="CODE",
+                    help="with --hid or --fake-rm08: answer as a Ferrite Touch panel's relay does (ws://HOST/bridge, "
+                         "?token=CODE checked when given, its refusals and its hello's name)")
+    ap.add_argument("--touch-no-radio", action="store_true",
+                    help="with --touch: refuse as a panel with no radio on its USB")
     ap.add_argument("-v", "--verbose", action="store_true", help="log every byte")
     ap.add_argument("--fakeboot", metavar="MODE.json",
                     help="the simulator only: a fake bootloader takes the cable after REBOOT (tools/fakeboot.py)")
@@ -708,7 +755,12 @@ def main():
         kind = TcpTarget if a.tcp else BtTarget
         make = lambda: kind(host or "127.0.0.1", int(port))  # noqa: E731
         what = f"tcp {a.tcp}" if a.tcp else f"bluetooth tcp {a.tcp_bt}"
-    bridge = Bridge(make, a.allow_origin, a.verbose, a.fakeboot)
+    if a.touch is not None and a.hid is None and not a.fake_rm08:
+        ap.error("--touch is for the RM-08's USB (--hid or --fake-rm08)")
+    touch = None if a.touch is None else {"code": a.touch, "no_radio": a.touch_no_radio}
+    # the hello's name says the radio's mode, as the panel's USB product does
+    product = {"stock": "Custm HID", "bootloader": "KD32 Custm HID"}.get(a.fake_rm08_mode, "Ferrite")
+    bridge = Bridge(make, a.allow_origin, a.verbose, a.fakeboot, touch, product)
 
     async def serve():
         server = await asyncio.start_server(bridge.client, "127.0.0.1", a.port)

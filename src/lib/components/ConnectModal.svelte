@@ -11,6 +11,7 @@
   import { picker } from "../picker.svelte";
   import { isTauri } from "../transport/native";
   import { rm08wizard } from "../rm08wizard.svelte";
+  import { rm08touch } from "../rm08touch.svelte";
   import Rm08BootChoice from "./Rm08BootChoice.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -92,6 +93,13 @@
             <span class="line">{ok ? w.line : String(avail[w.kind])}</span>
           </button>
         {/each}
+        {#if RM08_BUILD}
+          <!-- The RM-08 on a Ferrite Touch panel's USB, over the network: its own dialog (address, access code) -->
+          <button class="way" disabled={radio.phase === "connecting"} onclick={() => (rm08touch.open = true)}>
+            <span class="name">Ferrite Touch (RM-08)</span>
+            <span class="line">An RM-08 on a Ferrite Touch panel, over your network.</span>
+          </button>
+        {/if}
       </div>
       {#if radio.phase === "connecting"}<p class="busy" role="status">Connecting…</p>{/if}
       {#if RM08_BUILD && radio.usbFound && radio.phase === "idle"}
