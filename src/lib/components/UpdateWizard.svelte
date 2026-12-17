@@ -16,6 +16,7 @@
   import { signatureText } from "../signature";
   import { batteryAllows, powerCheck } from "../batteryGuard";
   import { appUpdate } from "../updates.svelte";
+  import { flavourName } from "../flavours";
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -41,7 +42,9 @@
   const battery = $derived(powerCheck(radio.model?.supply, power, "updating"));
   const charged = $derived(batteryAllows(battery, goOn));
 
-  // Open with nothing chosen: the bundled release.
+  // UPD-37: the flavour beside the versions once either side isn't the standard one
+  const flavoured = $derived(!!firmware.radioFlavour || !!firmware.target);
+  // Open with nothing chosen: the bundled release (of the flavour offered: the radio's, or the one picked).
   $effect(() => {
     if (!firmware.check && firmware.bundled && !firmware.running) void firmware.useBundled();
   });
@@ -75,10 +78,13 @@
     {#if step === 1}
       {#if check}
         <div class="versions">
-          <span data-k="now">{radio.info?.firmware ?? radio.hello?.firmware ?? "?"}</span>
+          <span data-k="now">{radio.info?.firmware ?? radio.hello?.firmware ?? "?"}{flavoured ? ` ${flavourName(firmware.radioFlavour)}` : ""}</span>
           <span class="arrow">→</span>
-          <span class="to" data-k="new">{check.version ?? "?"}</span>
+          <span class="to" data-k="new">{check.version ?? "?"}{flavoured && firmware.target !== null ? ` ${flavourName(firmware.target)}` : ""}</span>
         </div>
+        {#if firmware.switchLine}
+          <p class="switch" role="status" data-k="flavour-switch"><strong>{firmware.switchLine}</strong></p>
+        {/if}
         {#if firmware.signature}
           <p class="sig" class:signed={firmware.signature.kind === "signed"} class:bad={firmware.signature.kind === "bad"}>
             {signatureText(firmware.signature)}
@@ -238,6 +244,11 @@
   }
   .to {
     color: var(--blue);
+  }
+  .switch {
+    margin: 10px 0 0;
+    text-align: center;
+    color: var(--amber);
   }
   .sig {
     margin: 0;

@@ -49,6 +49,10 @@ npm run tauri build       # the app for this system, in target/release/bundle/
 ```
 
 - To bundle a downloaded release instead: `npm run bundle-firmware -- ferrite-0.8.0.ffw ferrite-reader.btf` (the reader's `.minisig` beside it).
+- Flavours (UPD-37; Ferrite XL first): each is its own `.ffw` whose entries say `"ui": "<slug>"`. `bundle-firmware`
+  bundles Ferrite's `target/ferrite-xl-tx.ffw` when it is there (`FLAVOURS="a.ffw b.ffw"` names others) and lists
+  each under the manifest's `flavours` by its slug, with the radios its file is for (`models`). A new flavour needs
+  only its name and line in `src/lib/flavours.ts` (`FLAVOURS`); an unknown slug shows as itself.
 - Linux needs Tauri's packages too: on Fedora `sudo dnf install webkit2gtk4.1-devel openssl-devel libappindicator-gtk3-devel librsvg2-devel dbus-devel systemd-devel`; on Debian and Ubuntu `sudo apt install libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libudev-dev`.
 
 The release builds, all three systems (maintainers):
@@ -75,6 +79,8 @@ FIRMWARE="RELEASE.ffw READER.btf RESTORER.btf" tools/desktop-build.sh release --
   `src/releases/`), where `FEED` points. Windows' portable `.exe` doesn't update itself: it links to the download.
   `feed.json` also carries the last 5 Ferrite releases' notes (UPD-25.2), the Ferrite part of the docs repo's
   `release-notes/X.Y.Z.md` (`--notes DIR`, default `../docs/release-notes`): write the release's notes first.
+  Each flavour's file: `--flavour xl=ferrite-xl-tx.ffw` (repeatable): it goes beside the release as
+  `ferrite-xl-X.Y.Z.ffw` (upload it to the site's `src/releases/` too) and into the feed's `ferrite.flavours`.
 - Out: `target/desktop/`. A release ships the `.dmg`, the `.AppImage` and the Windows portable `.exe`.
 - The Mac build is signed with the team's Developer ID and notarized: it needs the "Developer ID Application" certificate in the keychain and the notarization profile `FerriteConsole` (`xcrun notarytool store-credentials FerriteConsole --team-id TEAM --apple-id APPLE_ID`, once). `UNSIGNED=1` builds without. The Linux and Windows builds aren't signed.
 

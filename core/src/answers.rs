@@ -121,6 +121,10 @@ pub struct Hello {
     /// The radio (`ferrite_core::model::MODEL.id`, [`crate::model`]): the byte after the lists hash, which only a
     /// radio other than the RT-950 Pro sends; absent (and from another protocol) the RT-950 Pro, 1.
     pub model: u8,
+    /// LINK-35.3: the flavour this build is (a UI other than the radio's standard one, by its slug: `xl`, Ferrite
+    /// XL), sent length-prefixed after the model byte by a flavoured build only; "" for the standard build, a radio
+    /// that sends none, and one whose slug isn't a lower-case slug ([`crate::ffw::is_flavour_slug`]).
+    pub flavour: String,
 }
 
 impl Hello {
@@ -165,6 +169,7 @@ impl Hello {
             layouts: None,
             lists_gen: None,
             model: crate::model::RT950,
+            flavour: String::new(),
         };
         if h.current() {
             let f = after.get(..8)?;
@@ -173,6 +178,12 @@ impl Hello {
             h.lists_gen = Some(u32::from_le_bytes([f[4], f[5], f[6], f[7]]));
             if let Some(&m) = after.get(8) {
                 h.model = m;
+            }
+            // LINK-35.3: a flavoured build's slug after the model byte; one cut short or not a slug reads standard
+            if let Some((f, _)) = after.get(9..).and_then(text) {
+                if crate::ffw::is_flavour_slug(&f) {
+                    h.flavour = f;
+                }
             }
         }
         Some(h)
@@ -322,7 +333,38 @@ mod tests {
         a.push(crate::model::RM08);
         let h = Hello::parse(&a).unwrap();
         assert_eq!((h.model, h.lists_gen), (crate::model::RM08, Some(0x1234_5678)));
+        assert_eq!(h.flavour, "", "no flavour: the standard build");
         assert!(Hello::parse(&[1, 240]).is_none());
+    }
+
+    /// LINK-35.3: a flavoured build sends the model byte on the RT-950 Pro too, then its slug; one cut short, empty or
+    /// not a lower-case slug reads as the standard build, the rest of the answer as it is.
+    #[test]
+    fn hello_flavour() {
+        let mut a = vec![1, 240, 1];
+        a.extend(lp("0.9.15"));
+        a.extend([1, 0, 3, 3]);
+        a.extend(7u32.to_le_bytes());
+        a.push(crate::model::RT950);
+        let base = a.clone();
+        a.extend([2, b'x', b'l']);
+        let h = Hello::parse(&a).unwrap();
+        assert_eq!((h.model, h.flavour.as_str(), h.lists_gen), (crate::model::RT950, "xl", Some(7)));
+        for bad in [&[2, b'x'][..], &[0], &[2, b'X', b'L'], &[2, b'1', b'x'], &[3, b'x', b'-', b'l']] {
+            let mut a = base.clone();
+            a.extend(bad);
+            let h = Hello::parse(&a).unwrap();
+            assert_eq!((h.model, h.flavour.as_str()), (crate::model::RT950, ""), "{bad:?}");
+        }
+        let mut a = base.clone();
+        a.push(17);
+        a.extend([b'a'; 17]);
+        assert_eq!(Hello::parse(&a).unwrap().flavour, "", "longer than 16: not a slug");
+        // An RM-08 flavour reads the same way after its own model byte.
+        let mut a = base[..base.len() - 1].to_vec();
+        a.extend([crate::model::RM08, 3, b'b', b'i', b'g']);
+        let h = Hello::parse(&a).unwrap();
+        assert_eq!((h.model, h.flavour.as_str()), (crate::model::RM08, "big"));
     }
 
     /// Decision 385: a radio on another protocol (Ferrite 0.8.4 says 3) parses as far as its version and build,

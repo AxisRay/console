@@ -33,6 +33,9 @@ export type Hello = {
   /** The radio (core/src/model.rs): the byte after the lists hash, sent only by a radio other than the RT-950 Pro
    *  (1 when absent; 2 the RM-08). */
   model: number;
+  /** LINK-35.3: the flavour this build is, by its slug (`xl`, Ferrite XL: flavours.ts), sent after the model byte by
+   *  a flavoured build only; "" the radio's standard build (and every radio before flavours). */
+  flavour: string;
 };
 export type Info = {
   firmware: string;
@@ -890,6 +893,8 @@ export type FfwSummary = {
   /** The release's trusted comment; null for an unsigned file (the developer option). */
   signed: string | null;
   model?: string;
+  /** UPD-37: the radio's entry's flavour (`xl`: flavours.ts); "" the standard one. Absent from an older core. */
+  ui?: string;
   mcu?: { file: string; type: ".btf" | ".binX"; size: number };
   parts: { file: string; addr: number; size: number }[];
   /** The language pack chosen (UPD-35), or null: English alone. */
@@ -902,6 +907,8 @@ export type FfwSummary = {
     kind: string;
     layout: number;
     min_flash: number | null;
+    /** UPD-37: this entry's flavour; "" the standard one. */
+    ui?: string;
     mcu: string;
     mcu_size: number;
     parts: { part: string; file: string; addr: number; size: number; shared: boolean }[];

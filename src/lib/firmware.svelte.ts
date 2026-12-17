@@ -25,12 +25,15 @@ import { radio } from "./radio.svelte";
 import { signatureOf, signatureProblem, splitPicked, type Signed } from "./signature";
 import { sleep, type Transport } from "./transport/types";
 import { appFetch } from "./appfetch";
-import { feed, newerFirmware } from "./updates.svelte";
+import { feed } from "./updates.svelte";
 import { feedNotes, type ReleaseNote } from "./notes";
 import { LAYOUT_MOVING, markFrom, migrate } from "./migrate.svelte";
 import { writeParts } from "./parts";
 import { devOpts } from "./devopts.svelte";
 import { downgrade, releaseProblem } from "./feed";
+import { flavourProblem, flavoursFor, manifestReleases, mergeReleases, releaseFor, switchLine, type Release, type Releases } from "./flavours";
+import { CONSOLE_VERSION } from "./codeplug.svelte";
+import type { Hello } from "./core";
 
 const CMD_PROBE = 0x42;
 const ACK = 0x06;
@@ -55,6 +58,8 @@ export const STAY_IN_BOOTLOADER = "The radio stays in the bootloader: start agai
 class Abort extends Error {}
 
 type Firmware_ = { firmware: string; build: string };
+/** The release Update offers, as it names it: its version, where it came from, its flavour (UPD-37). */
+type Expect = { version: string; fromFeed: boolean; flavour: string };
 
 class Firmware {
   stage = $state<Stage>("pick");
@@ -96,10 +101,10 @@ class Firmware {
    *  (UPD-25.1). */
   byHand = $state(false);
   /** UPD-25.1: the release Update offers names this version (the feed's, or Console's manifest's): the signed file
-   *  must be it. */
-  private expect: { version: string; fromFeed: boolean } | null = null;
-  /** The release bundled with this Console (its manifest's version), "" for none. */
-  private shipped = "";
+   *  must be it; UPD-37: and its flavour, the file's entry naming that slug. */
+  private expect = $state<Expect | null>(null);
+  /** The releases bundled with this Console (its manifest's), by flavour. */
+  private shippedBy: Releases = {};
   /** The parts written so far (the "parts" stage). */
   partsDone = $state(0);
   partsTotal = $state(0);
@@ -127,10 +132,64 @@ class Firmware {
   }
 
   /**
-   * The release Update offers: the one bundled with Console (public/firmware/manifest.json, scripts/bundle-firmware.mjs),
-   * or a newer one from the internet (UPD-25: `url` set), whichever is newer.
+   * The releases Update can offer, by flavour (UPD-37, flavours.ts; "" the standard one): each the one bundled with
+   * Console (public/firmware/manifest.json, scripts/bundle-firmware.mjs) or a newer one from the internet (UPD-25:
+   * `url` set), whichever is newer.
    */
-  bundled = $state<{ version: string; file: string; sha256: string; minisig?: string; url?: string } | null>(null);
+  releases = $state<Releases>({});
+  /** UPD-37: the flavour the owner picked, for the radio connected then (`for`): another connection forgets it. */
+  private picks = $state.raw<{ slug: string; for: Hello | null } | null>(null);
+
+  /** The radio Update is for (its model's slug): this page's flow is the RT-950 Pro's. */
+  get model(): string {
+    return radio.model?.slug ?? "rt950";
+  }
+  /** LINK-35.3: the flavour the connected radio runs ("" standard, and when none is connected). */
+  get radioFlavour(): string {
+    return radio.hello?.flavour ?? "";
+  }
+  /** UPD-37: the flavours there is a release of for this radio. */
+  get flavours(): string[] {
+    return flavoursFor(this.releases, this.model);
+  }
+  /** The flavour Update offers: the owner's pick, else the one the radio runs; null when there's no release of the
+   *  radio's flavour and none was picked (Update then offers nothing rather than switch it unasked). */
+  get flavour(): string | null {
+    const p = this.picks;
+    if (p && p.for === radio.hello && this.flavours.includes(p.slug)) return p.slug;
+    return this.flavours.includes(this.radioFlavour) ? this.radioFlavour : null;
+  }
+  /** The release Update offers (the chosen flavour's), or null. */
+  get bundled(): Release | null {
+    const f = this.flavour;
+    return f === null ? null : (this.releases[f] ?? null);
+  }
+  /** The release of the flavour the radio runs, whatever is chosen (the bar's "newer release" notice). */
+  get radioRelease(): Release | null {
+    return releaseFor(this.releases, this.model, this.radioFlavour);
+  }
+  /** UPD-37: pick a flavour; a release loaded for another one is put away (the wizard loads the new one). */
+  setFlavour(slug: string) {
+    if (this.running) return;
+    this.picks = { slug, for: radio.hello };
+    this.syncRelease();
+  }
+  /** The loaded release is another flavour's than the one offered now (picked, or another radio connected): it is
+   *  put away, so nothing is written from it. A file chosen by hand stays. */
+  syncRelease() {
+    if (this.expect && !this.running && this.stage !== "failed" && this.expect.flavour !== this.flavour) this.clearFile();
+  }
+  /** The flavour the update would install: the file's (its entry's `ui`), else the release offered's. */
+  get target(): string | null {
+    if (this.ffwSummary) return this.ffwSummary.ui ?? "";
+    if (this.check && this.expect) return this.expect.flavour;
+    return this.check ? null : this.flavour;
+  }
+  /** UPD-37: the line said before anything is written when the update changes the radio's flavour; "" otherwise. */
+  get switchLine(): string {
+    const t = this.target;
+    return radio.hello && t !== null ? switchLine(this.radioFlavour, t) : "";
+  }
   /** UPD-25: a newer Ferrite is out that speaks another link protocol: it needs a newer Console (its version). */
   needsConsole = $state("");
   /** UPD-25.2: the release notes from the feed: undefined until it's read, null when it couldn't be (offline). */
@@ -142,16 +201,18 @@ class Firmware {
     this.#loading ??= (async () => {
       try {
         const r = await appFetch("firmware/manifest.json", { cache: "no-cache" });
-        if (r.ok) this.bundled = (await r.json()).ferrite ?? null;
-        this.shipped = this.bundled?.version ?? "";
+        if (r.ok) this.shippedBy = manifestReleases(await r.json());
+        this.releases = this.shippedBy;
       } catch {
         // no bundled release in this copy of Console: a file only
       }
       const f = await feed();
       this.notes = f ? feedNotes(f) : null;
-      const n = await newerFirmware(this.bundled?.version ?? "");
-      if (n && "usable" in n) this.bundled = { version: n.usable.version, file: n.usable.file, sha256: n.usable.sha256, url: n.usable.url };
-      else if (n) this.needsConsole = n.needsConsole;
+      await loadCore(); // the callers go on to use the core (checking the file)
+      // UPD-25 per flavour (UPD-37): each one's newer release from the feed; UPD-30.1: none while a newer Console is out
+      const m = mergeReleases(this.shippedBy, f, CONSOLE_VERSION);
+      this.releases = m.releases;
+      this.needsConsole = m.needsConsole;
     })();
     return this.#loading;
   }
@@ -162,7 +223,8 @@ class Firmware {
    */
   async useBundled() {
     const r = this.bundled;
-    if (this.running || !r) return;
+    const flavour = this.flavour;
+    if (this.running || !r || flavour === null) return;
     try {
       const res = r.url ? await fetch(r.url, { cache: "no-cache" }) : await appFetch(`firmware/${r.file}`, { cache: "no-cache" });
       if (!res.ok) throw new Error(`${r.file}: ${res.status}`);
@@ -173,7 +235,7 @@ class Firmware {
       // A .ffw carries its signature inside; a bare .btf's comes from the manifest.
       if (r.minisig) files.push(new File([r.minisig], `${r.file}.minisig`));
       // UPD-27: one from the update feed is signed, developer option or not; UPD-25.1: and is the version it names
-      await this.pick(files, !!r.url, { version: r.version, fromFeed: !!r.url });
+      await this.pick(files, !!r.url, { version: r.version, fromFeed: !!r.url, flavour });
     } catch (e) {
       this.error = `The release didn't load (${(e as Error).message}). Choose a file instead.`;
     }
@@ -187,7 +249,7 @@ class Firmware {
 
   /** The picked files, checked by the core: a .ffw; or, for the release Update offers only (a bundled one), a .btf
    *  and its .minisig. `expect`: that release (UPD-25.1), null for a file chosen by hand (a .ffw only: UPD-28). */
-  async pick(picked: FileList | File[], release = false, expect: { version: string; fromFeed: boolean } | null = null) {
+  async pick(picked: FileList | File[], release = false, expect: Expect | null = null) {
     if (this.running) return;
     const files = Array.from(picked);
     if (!files.length) return;
@@ -236,7 +298,7 @@ class Firmware {
     // UPD-27: a signature that doesn't verify refuses the image like a failed check; none, unless allowed
     const why = signatureProblem(signature, this.devUnsigned, release);
     if (why) c.problems.push(why);
-    else this.checkRelease(c.version ?? "", c.problems);
+    else this.checkRelease(c.version ?? "", "", c.problems); // a bare .btf: the standard flavour
     this.check = c;
     this.bytes = c.problems.length ? null : bytes;
     this.blocks = c.blocks;
@@ -264,7 +326,7 @@ class Firmware {
     const summary = JSON.parse(f.summary()) as FfwSummary;
     const btf = f.btf();
     const c = firmwareCheck(btf);
-    this.checkRelease(summary.version, c.problems); // the signature verified (FfwFile): now its version
+    this.checkRelease(summary.version, summary.ui ?? "", c.problems); // the signature verified (FfwFile): now its version and flavour
     this.signature = summary.signed !== null ? { kind: "signed", comment: summary.signed } : { kind: "unsigned" };
     this.ffw = f;
     this.ffwSummary = summary;
@@ -275,11 +337,14 @@ class Firmware {
   }
 
   /** UPD-25.1: the release Update offers is the version its feed (or manifest) names, and one from the feed is newer
-   *  than the bundled release; a file chosen by hand isn't checked here. */
-  private checkRelease(signed: string, problems: string[]) {
+   *  than the bundled release of its flavour; UPD-37: it is the flavour it was offered as (`ui`, its entry's). A file
+   *  chosen by hand isn't checked here. */
+  private checkRelease(signed: string, ui: string, problems: string[]) {
     if (!this.expect) return;
-    const why = releaseProblem(signed, this.expect.version, this.expect.fromFeed, this.shipped);
+    const why = releaseProblem(signed, this.expect.version, this.expect.fromFeed, this.shippedBy[this.expect.flavour]?.version ?? "");
     if (why) problems.push(why);
+    const other = flavourProblem(ui, this.expect.flavour);
+    if (other) problems.push(other);
   }
 
   /** UPD-25.1: the chosen file against the radio's running Ferrite: an older release refused, an older file chosen
@@ -295,6 +360,8 @@ class Firmware {
     this.ffw = null;
     this.ffwSummary = null;
     this.picked = [];
+    this.expect = null;
+    this.byHand = false;
     this.check = null;
     this.signature = null;
     this.bytes = null;

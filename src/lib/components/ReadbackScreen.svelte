@@ -4,14 +4,18 @@
   // its own source (PixelScreen.svelte); this one stays as the fallback and for Bluetooth.
   import type { Kv, ScreenItem, Ui, UiLine } from "../core";
   import { PALETTE, screenPalette } from "../core";
+  import { FLAVOURS } from "../flavours";
 
   // The screen's size in pixels as the radio is used (the connected radio's model; the RT-950 Pro's by default).
-  let { ui, w = 240, h = 320 }: { ui: Ui; w?: number; h?: number } = $props();
+  // `flavour` (LINK-35.3, HELLO's): a flavour's own text sizes and bar heights (flavours.ts `screen`: Ferrite XL's
+  // 16 px text), so a screen sent as drawn has its text at the radio's size; the rest stays the standard look-alike.
+  let { ui, w = 240, h = 320, flavour = "" }: { ui: Ui; w?: number; h?: number; flavour?: string } = $props();
 
   const W = $derived(w);
   const H = $derived(h);
-  const BAR = 20;
-  const HINTS = 22;
+  const look = $derived(FLAVOURS[flavour]?.screen);
+  const BAR = $derived(look?.bar ?? 20);
+  const HINTS = $derived(look?.hints ?? 22);
   const ROW = 22;
 
   const s = (v: unknown) => (v === undefined || v === null ? "" : String(v));
@@ -59,10 +63,18 @@
   // LINK-19.5: a screen sent as drawn (its texts and fills, absolute coordinates) is placed as the radio drew it.
   const items = $derived(ui.items ?? []);
   /** The radio's fonts by id (uistate.rs `font_id`): size in px, weight, family. */
-  const FONTS: [number, number, string][] = [
+  const STANDARD_FONTS: [number, number, string][] = [
     [12, 500, "mono"], [12, 700, "mono"], [15, 700, "mono"], [22, 700, "mono"], [26, 700, "mono"],
     [17, 700, "digits"], [26, 700, "digits"], [28, 700, "digits"], [46, 700, "digits"], [40, 600, "brand"],
   ];
+  // A flavour's text roles (ids 0-2) at its sizes, and its size for a font the readback doesn't name (id 15)
+  const FONTS = $derived.by((): [number, number, string][] => {
+    if (!look) return STANDARD_FONTS;
+    const f = STANDARD_FONTS.map((x) => [...x] as [number, number, string]);
+    for (let i = 0; i < 3; i++) f[i][0] = look.fonts[i];
+    f[15] = [look.fonts[3], 700, "mono"];
+    return f;
+  });
   const family = (f: string) =>
     f === "digits" ? '"Ferrite Mono Tight", "JetBrains Mono", monospace' : f === "brand" ? '"Barlow Semi Condensed", sans-serif' : '"JetBrains Mono", monospace';
   const css565 = (c: number) => `rgb(${((c >> 11) & 31) * 255 / 31 | 0},${((c >> 5) & 63) * 255 / 63 | 0},${(c & 31) * 255 / 31 | 0})`;

@@ -17,14 +17,12 @@
 
   const avail = $derived(radio.available());
   // The release bundled with this Console (or a newer one online, UPD-25): a radio on an older Ferrite gets a gentle
-  // pointer to the Update tab.
+  // pointer to the Update tab. UPD-37: the release of the flavour the radio runs (none of it here: no notice), never
+  // another flavour's.
   void firmware.loadBundled();
   void appUpdate.check(); // UPD-26
-  const newer = $derived(
-    radio.phase === "connected" && radio.info && firmware.bundled && olderThan(radio.info.firmware, firmware.bundled.version)
-      ? firmware.bundled.version
-      : "",
-  );
+  const own = $derived(firmware.radioRelease);
+  const newer = $derived(radio.phase === "connected" && radio.info && own && olderThan(radio.info.firmware, own.version) ? own.version : "");
   let pin = $state("");
   /** An RM-08 job (install, update, back to stock) holds the radio: no connection may start or stop meanwhile. */
   const held = $derived(!!rm08install.running);

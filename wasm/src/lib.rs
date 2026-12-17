@@ -918,14 +918,14 @@ impl FfwFile {
     pub fn head(&self, n: usize) -> Vec<u8> {
         self.parts.first().map_or(Vec::new(), |p| p.data[..n.min(p.data.len())].to_vec())
     }
-    /// `{format, version, release, signed, build, kind, layout, model, mcu: {file, type, size}, parts: [{file, addr,
-    /// size}], language, languages: [{option, name}], models: [{model, name, build, kind, layout, min_flash, mcu,
-    /// mcu_size, parts: [{part, file, addr, size, shared}], languages}], shared: [files]}`: the radio's plan first,
-    /// then every radio in the file.
+    /// `{format, version, release, signed, build, kind, layout, model, ui, mcu: {file, type, size}, parts: [{file,
+    /// addr, size}], language, languages: [{option, name}], models: [{model, name, build, kind, layout, min_flash, ui,
+    /// mcu, mcu_size, parts: [{part, file, addr, size, shared}], languages}], shared: [files]}`: the radio's plan
+    /// first, then every radio in the file. `ui`: the entry's flavour (UPD-37), "" the standard one.
     pub fn summary(&self) -> String {
         let parts: Vec<_> = self.parts.iter().map(|p| serde_json::json!({ "file": p.file, "addr": p.addr, "size": p.data.len() })).collect();
         let (Some(f), Some(p)) = (self.f.as_ref(), self.plan.as_ref()) else {
-            return json(&serde_json::json!({ "version": "", "build": "", "kind": "airlines", "layout": 3, "signed": null, "parts": parts, "models": [], "shared": [], "languages": [] }));
+            return json(&serde_json::json!({ "version": "", "build": "", "kind": "airlines", "layout": 3, "signed": null, "ui": "", "parts": parts, "models": [], "shared": [], "languages": [] }));
         };
         let shared = f.shared();
         let size = |n: &str| f.files.get(n).map_or(0, Vec::len);
@@ -936,13 +936,13 @@ impl FfwFile {
                 let parts: Vec<_> = e.parts.iter().map(|r| serde_json::json!({ "part": r.part, "file": r.file, "addr": r.addr, "size": size(&r.file), "shared": shared.contains(&r.file) })).collect();
                 let langs: Vec<_> = e.languages.iter().map(|o| serde_json::json!({ "option": o.option, "name": o.name })).collect();
                 serde_json::json!({ "model": e.model, "name": ffw::radio(&e.model).map(|r| r.name), "build": e.build, "kind": e.kind, "layout": e.layout,
-                    "min_flash": e.min_flash, "mcu": e.mcu, "mcu_size": size(&e.mcu), "parts": parts, "languages": langs })
+                    "min_flash": e.min_flash, "ui": e.ui, "mcu": e.mcu, "mcu_size": size(&e.mcu), "parts": parts, "languages": langs })
             })
             .collect();
         let langs: Vec<_> = f.entry(&p.model).map(|e| e.languages.iter().map(|o| serde_json::json!({ "option": o.option, "name": o.name })).collect()).unwrap_or_default();
         json(&serde_json::json!({
             "format": f.format, "version": f.version, "release": f.release, "signed": f.signed,
-            "build": p.build, "kind": p.kind, "layout": p.layout, "model": p.model,
+            "build": p.build, "kind": p.kind, "layout": p.layout, "model": p.model, "ui": f.flavour(&p.model).unwrap_or_default(),
             "mcu": { "file": p.mcu_file, "type": p.mcu_type, "size": p.mcu.len() },
             "parts": parts, "language": p.language, "languages": langs, "models": models, "shared": shared,
         }))

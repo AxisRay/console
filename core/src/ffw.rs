@@ -8,8 +8,9 @@
 //!   every file with its size, SHA-256 and target (`firmware.btf`, the `spi/` parts with their addresses).
 //! - `ferrite-update-2` (UPD-32: every radio in one file): the version, the release, `models` (one entry a radio: its
 //!   model slug, build, kind, layout, `min_flash`, its MCU image `firmware/rt950.btf` / `firmware/rm08.binX`, its parts
-//!   at its own addresses, its optional groups: `language`, choose one, UPD-35) and `files` (every file once by
-//!   SHA-256; each SPI file says what its header names: `build`, `release` or `nothing`, UPD-33).
+//!   at its own addresses, its optional groups: `language`, choose one, UPD-35; its flavour, `ui`, UPD-37) and `files`
+//!   (every file once by SHA-256; each SPI file says what its header names: `build`, `release` or `nothing`, UPD-33).
+//!   Each flavour is its own file (UPD-37: Ferrite XL's `ferrite-xl-tx.ffw`): a model still appears once in a file.
 //!
 //! [`read`] checks it whole before anything is written (UPD-21, UPD-34): the signature against Ferrite's key (an
 //! unsigned file only with the developer option), every file's size and SHA-256, every radio's entry (its image's
@@ -161,6 +162,16 @@ pub struct Entry {
     pub parts: Vec<PartRef>,
     /// The `language` group's options (choose one; English is built in).
     pub languages: Vec<Language>,
+    /// UPD-37: the flavour this build is (`ui`: a lower-case slug, `xl` for Ferrite XL); "" the radio's standard one
+    /// (no `ui`, and every format 1 file).
+    pub ui: String,
+}
+
+/// UPD-37, LINK-35.3: a flavour's slug: a lower-case letter, then up to 15 lower-case letters and digits (`xl`). The
+/// standard flavour is "" and is never written as a slug.
+pub fn is_flavour_slug(s: &str) -> bool {
+    let b = s.as_bytes();
+    (1..=16).contains(&b.len()) && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }
 
 /// A checked update file.
@@ -416,6 +427,7 @@ fn check_v1(m: &Manifest, entries: &[(String, Vec<u8>)], problems: &mut Vec<Stri
         mcu: "firmware.btf".into(),
         parts,
         languages: Vec::new(),
+        ui: String::new(),
     };
     Some((e, files))
 }
@@ -593,6 +605,17 @@ fn check_v2(m: &Value, entries: &[(String, Vec<u8>)], problems: &mut Vec<String>
                 }
             }
         }
+        // UPD-37: the flavour; absent is the standard one, anything else must be a slug
+        let ui = match e.get("ui") {
+            None => String::new(),
+            Some(v) => match v.as_str().filter(|s| is_flavour_slug(s)) {
+                Some(s) => s.into(),
+                None => {
+                    problems.push(format!("{who}: flavour (ui) {v}: not a lower-case slug (UPD-37)"));
+                    String::new()
+                }
+            },
+        };
         let mut entry = Entry {
             model: r.slug.into(),
             build: build.into(),
@@ -602,6 +625,7 @@ fn check_v2(m: &Value, entries: &[(String, Vec<u8>)], problems: &mut Vec<String>
             mcu: mcu.into(),
             parts: Vec::new(),
             languages: Vec::new(),
+            ui,
         };
         // (ref, its group: None for a part)
         let mut refs: Vec<(&Value, Option<&str>)> = e.get("parts").and_then(Value::as_array).map(|a| a.iter().map(|p| (p, None)).collect()).unwrap_or_default();
@@ -722,6 +746,11 @@ impl Ffw {
 
     pub fn entry(&self, model: &str) -> Option<&Entry> {
         self.models.iter().find(|e| e.model == model)
+    }
+
+    /// UPD-37: the flavour `model`'s entry is ("" the standard one); None when the file has no entry for it.
+    pub fn flavour(&self, model: &str) -> Option<&str> {
+        self.entry(model).map(|e| e.ui.as_str())
     }
 
     /// UPD-34: the entries for the connected radio's model (format 1: the RT-950 Pro alone). Refused when the file
@@ -1060,6 +1089,29 @@ mod tests {
         let steps = write_plan(&rm.parts, rm.layout).unwrap();
         assert_eq!(steps.last().unwrap().payload, [data::STAMP, 3, 0]);
         assert_eq!(steps.iter().filter(|s| s.kind == "crc").count(), 3);
+    }
+
+    /// UPD-37: an entry's `ui` names its flavour ("" without one, as every file before flavours); a `ui` that isn't a
+    /// lower-case slug refuses the file, as any other bad field does. A model still appears once in a file.
+    #[test]
+    fn an_entry_names_its_flavour() {
+        let f = read_with(key2(), V2, false).unwrap();
+        assert_eq!((f.flavour("rt950"), f.flavour("rm08"), f.flavour("uv5r")), (Some(""), Some(""), None));
+        assert_eq!(read_with(key(), GOOD, false).unwrap().flavour("rt950"), Some(""), "format 1: the standard flavour");
+        let xl = v2_edited(
+            |m| {
+                m["models"][0]["ui"] = "xl".into();
+            },
+            |_| {},
+        );
+        let f = read_with(key2(), &xl, true).unwrap();
+        assert_eq!((f.flavour("rt950"), f.entry("rm08").unwrap().ui.as_str()), (Some("xl"), ""));
+        for bad in [Value::from("XL"), "".into(), "x-l".into(), "1x".into(), "abcdefghijklmnopq".into(), 3.into(), Value::Null] {
+            let p = v2_problems(|m| m["models"][0]["ui"] = bad.clone());
+            assert!(p.iter().any(|x| x.contains("RT-950 Pro: flavour (ui)") && x.contains("UPD-37")), "{bad}: {p:?}");
+        }
+        assert!(is_flavour_slug("xl") && is_flavour_slug("abcdefghijklmnop") && is_flavour_slug("x2"));
+        assert!(!is_flavour_slug("") && !is_flavour_slug("abcdefghijklmnopq") && !is_flavour_slug("Xl") && !is_flavour_slug("2x"));
     }
 
     /// UPD-34: the connected radio's entry alone: a radio the file has no entry for, a chip smaller than the entry

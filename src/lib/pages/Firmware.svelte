@@ -16,6 +16,7 @@
   import { olderThan } from "../version";
   import { ssb } from "../ssb.svelte";
   import { untrack } from "svelte";
+  import { flavourAbout, flavourName } from "../flavours";
 
   let fileInput: HTMLInputElement;
   let wizard = $state(false);
@@ -44,7 +45,18 @@
   const latest = $derived(firmware.check?.version ?? firmware.bundled?.version ?? "");
   // A file chosen here (not the bundled release): Advanced stays open to show its checks.
   const chosen = $derived(!!firmware.fileName && firmware.fileName !== firmware.bundled?.file);
-  const current = $derived(!!mine && !!latest && bare(mine).startsWith(bare(latest)));
+  // UPD-37: the same version in another flavour is a switch, not "Up to date"
+  const current = $derived(!!mine && !!latest && bare(mine).startsWith(bare(latest)) && (firmware.target ?? firmware.radioFlavour) === firmware.radioFlavour);
+  // UPD-37: the flavour picker, when there is a choice for this radio (or none of the flavour it runs, so the owner
+  // may pick another); a file chosen by hand says its own flavour instead.
+  const flavours = $derived(firmware.flavours);
+  const missing = $derived(!!radio.hello && firmware.flavour === null && flavours.length > 0);
+  const showFlavours = $derived(!chosen && (flavours.length > 1 || missing));
+  // Another radio connected, or another flavour picked: a release loaded for the old one is put away.
+  $effect(() => {
+    void firmware.flavour;
+    untrack(() => firmware.syncRelease());
+  });
   // Ferrite 0.9.4 and earlier could leave some radios' memory chips (Macronix) stuck mid-write; only a power-off clears
   // a chip, and an update's restart doesn't cut its power. So a radio on one of those is turned off and on first, and
   // Update waits for the owner to say so (ferrite SAFE-1.3, Nov 20, 2026).
@@ -89,10 +101,28 @@
     <h1>Update Ferrite</h1>
     <dl class="facts">
       <dt>Your radio</dt>
-      <dd data-k="now">{connected ? mine || "?" : "not connected"}</dd>
+      <dd data-k="now">{connected ? mine || "?" : "not connected"}{connected && firmware.radioFlavour ? ` (${flavourName(firmware.radioFlavour)})` : ""}</dd>
       <dt>{chosen && firmware.check ? "Chosen file" : "Latest"}</dt>
-      <dd data-k="latest">{latest || "none in this copy of Console: choose a file under Advanced"}{!chosen && firmware.bundled?.url ? " (downloaded from ferritefw.dev)" : ""}</dd>
+      <dd data-k="latest">{latest || (missing ? "none of this flavour in this copy of Console" : "none in this copy of Console: choose a file under Advanced")}{!chosen && firmware.bundled?.url ? " (downloaded from ferritefw.dev)" : ""}{chosen && firmware.ffwSummary ? ` (${flavourName(firmware.ffwSummary.ui ?? "")})` : ""}</dd>
+      {#if showFlavours}
+        <dt><label for="flavour">Flavour</label></dt>
+        <dd>
+          <select id="flavour" data-k="flavour" disabled={firmware.running} value={firmware.flavour ?? "-"} onchange={(e) => firmware.setFlavour((e.currentTarget as HTMLSelectElement).value)}>
+            {#if firmware.flavour === null}<option value="-" disabled>Choose a flavour</option>{/if}
+            {#each flavours as f (f)}
+              <option value={f}>{flavourName(f)}{connected && f === firmware.radioFlavour ? " (on your radio)" : ""}</option>
+            {/each}
+          </select>
+          {#if firmware.flavour !== null && flavourAbout(firmware.flavour)}<span class="sub" data-k="flavour-about">{flavourAbout(firmware.flavour)}</span>{/if}
+        </dd>
+      {/if}
     </dl>
+    {#if missing}
+      <p class="sub" data-k="flavour-missing">This copy of Console has no {flavourName(firmware.radioFlavour)} release. Choose a flavour above to switch the radio, or a file under Advanced.</p>
+    {/if}
+    {#if firmware.switchLine}
+      <p class="note" role="status" data-k="flavour-switch">{firmware.switchLine}</p>
+    {/if}
     {#if firmware.needsConsole && !consoleFirst}<!-- UPD-30's "Update Console first" says it when it is up -->
       <p class="sub" data-k="needs-console">Ferrite {firmware.needsConsole} is out; it needs a newer Console. <a href={CONSOLE_DOWNLOADS} target="_blank" rel="noopener">Get it</a>.</p>
     {/if}
@@ -180,6 +210,8 @@
           </dd>
         {/if}
         {#if firmware.ffwSummary}
+          <dt>Flavour</dt>
+          <dd data-k="file-flavour">{flavourName(firmware.ffwSummary.ui ?? "")}</dd>
           <dt>SPI parts</dt>
           <dd data-k="parts">{firmware.ffwSummary.parts.map((p) => `${p.file.replace(/^spi\//, "")} (${kb(p.size)})`).join(", ") || "none"}</dd>
         {/if}
@@ -263,6 +295,9 @@
   }
   dd {
     margin: 0;
+  }
+  dd select {
+    margin-right: 8px;
   }
   .mono {
     font-family: var(--mono, monospace);

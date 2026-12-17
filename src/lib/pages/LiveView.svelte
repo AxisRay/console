@@ -312,7 +312,7 @@
         {#if rm08 && mirrorLink}
           <Rm08Mirror link={mirrorLink} w={screenW} h={screenH} />
         {:else if radio.ui && connected}
-          <ReadbackScreen ui={radio.ui} w={screenW} h={screenH} />
+          <ReadbackScreen ui={radio.ui} w={screenW} h={screenH} flavour={radio.hello?.flavour ?? ""} />
         {:else}
           <div class="idle" style:width={`${screenW}px`} style:height={`${screenH}px`}>
             {#if radio.retrying}

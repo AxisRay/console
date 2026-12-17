@@ -12,6 +12,7 @@
   import { devOpts } from "../devopts.svelte";
   import { signatureText } from "../signature";
   import InstallWizard from "../components/InstallWizard.svelte";
+  import { flavourAbout, flavourName } from "../flavours";
 
   let { focus = false }: { focus?: boolean } = $props();
   void I.load();
@@ -55,6 +56,16 @@
     <div class="row">
       <button class="btn primary" onclick={() => (wizard = true)}>{started && I.installStep !== "done" ? "Continue install…" : "Start install…"}</button>
     </div>
+    {#if I.flavours.length > 1}
+      <!-- UPD-37: the flavour to install, Standard unless picked; listed only when there is a choice -->
+      <div class="row flavour">
+        <label for="install-flavour">Flavour</label>
+        <select id="install-flavour" data-k="flavour" disabled={I.running || I.installStep === "running"} value={I.flavour} onchange={(e) => I.setFlavour((e.currentTarget as HTMLSelectElement).value)}>
+          {#each I.flavours as f (f)}<option value={f}>{flavourName(f)}</option>{/each}
+        </select>
+        {#if flavourAbout(I.flavour)}<span class="sub" data-k="flavour-about">{flavourAbout(I.flavour)}</span>{/if}
+      </div>
+    {/if}
     <p class="sub">Already on Ferrite? Use the <a href="#/firmware">Update</a> tab. To take Ferrite off a radio, see <a href="#/restore">Back to stock</a>.</p>
   </section>
 
@@ -67,7 +78,7 @@
         <label class="btn">Use a file…<input type="file" accept=".ffw,.FFW,.btf,.BTF,.minisig" multiple hidden aria-label="Ferrite file" onchange={(e) => picked("ferrite", e)} /></label>
         <label class="sub opt"><input type="checkbox" checked={devOpts.allowUnsigned} onchange={(e) => { devOpts.allowUnsigned = (e.currentTarget as HTMLInputElement).checked; I.recheckFerrite(); }} aria-label="Allow unsigned files" /> Allow unsigned files (developer: your own builds of Ferrite)</label>
         {#if I.ferrite && I.ferriteCheck}
-          <p class="sub" data-k="release">Ferrite {I.ferriteCheck.version ?? "(no version)"} ({I.ferriteSource === "bundled" ? (I.ferriteFromFeed ? "from ferritefw.dev" : "included") : I.ferrite.name}){#if I.ferriteSignature && I.ferriteSignature.kind !== "bad"}. {signatureText(I.ferriteSignature)}{/if}{#if I.ferriteFfw?.parts.length}. SPI parts: {I.ferriteFfw.parts.map((p) => p.file.replace(/^spi\//, "")).join(", ")}{/if}</p>
+          <p class="sub" data-k="release">Ferrite {I.ferriteCheck.version ?? "(no version)"} ({I.ferriteSource === "bundled" ? (I.ferriteFromFeed ? "from ferritefw.dev" : "included") : I.ferrite.name}){#if I.ferriteFfw}. Flavour: {flavourName(I.ferriteFfw.ui ?? "")}{/if}{#if I.ferriteSignature && I.ferriteSignature.kind !== "bad"}. {signatureText(I.ferriteSignature)}{/if}{#if I.ferriteFfw?.parts.length}. SPI parts: {I.ferriteFfw.parts.map((p) => p.file.replace(/^spi\//, "")).join(", ")}{/if}</p>
         {:else if I.releaseError}
           <p class="warn">{I.releaseError}</p>
         {/if}
@@ -123,6 +134,9 @@
   }
   .warn {
     color: var(--amber);
+  }
+  .flavour {
+    margin-top: 0;
   }
   .advanced summary {
     cursor: pointer;

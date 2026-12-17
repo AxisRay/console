@@ -193,6 +193,34 @@ test("firmware: a radio older than the bundled release gets a link to Update in 
   await expect(link).toHaveCount(0);
 });
 
+test("firmware: UPD-37 flavours: the picker offers the bundled flavours, the radio's own first chosen; another says it switches; the bar compares the radio's own flavour", async ({ page }) => {
+  setMode({});
+  // the standard release older than the simulator's Ferrite, Ferrite XL's newer: the bar says nothing (the radio runs the standard flavour)
+  await page.route("**/firmware/manifest.json*", (route) =>
+    route.fulfill({
+      json: {
+        ferrite: { version: "v0.0.1", file: "std.ffw", sha256: "00", models: ["rt950", "rm08"] },
+        flavours: { xl: { version: "v9.8.7", file: "xl.ffw", sha256: "00", models: ["rt950"] } },
+      },
+    }),
+  );
+  await openConsole(page, "firmware");
+  await connect(page);
+  await expect(page.locator(".strip")).toBeVisible();
+  await expect(page.locator('[data-k="newer"]')).toHaveCount(0);
+  const pick = page.locator('[data-k="flavour"]');
+  await expect(pick).toHaveValue("");
+  await expect(pick.locator("option")).toHaveText(["Standard (on your radio)", "Ferrite XL"]);
+  await expect(page.locator('[data-k="flavour-switch"]')).toHaveCount(0);
+  await expect(page.locator('[data-k="latest"]')).toHaveText("v0.0.1");
+  await pick.selectOption("xl");
+  await expect(page.locator('[data-k="flavour-about"]')).toHaveText("Larger 16 px text, for easier reading");
+  await expect(page.locator('[data-k="flavour-switch"]')).toHaveText("This switches your radio to Ferrite XL. Your channels and settings stay.");
+  await expect(page.locator('[data-k="latest"]')).toHaveText("v9.8.7");
+  await pick.selectOption("");
+  await expect(page.locator('[data-k="flavour-switch"]')).toHaveCount(0);
+});
+
 test("firmware: the bundled release, checked by its SHA-256 (Ferrite to the next from the browser)", async ({ page }) => {
   setMode({});
   const btf = testBtf(24);
