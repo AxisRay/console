@@ -8,7 +8,9 @@ import { createHash } from "node:crypto";
 const radio = !!process.env.FERRITE_E2E_SERIAL;
 const shared = radio || !!process.env.FERRITE_E2E_BRIDGE;
 // The preview's port: one per checkout (from its path), so two checkouts' runs at once don't share a server.
-const PORT = Number(process.env.FERRITE_E2E_WEB_PORT ?? 41000 + (createHash("sha1").update(import.meta.dirname).digest().readUInt16BE(0) % 2000));
+// `npm run e2e:public` (FERRITE_E2E_PUBLIC=1): a release build's RM-08 (VITE_RM08=0) in target/e2e-public/, on the next port.
+const PUBLIC = !!process.env.FERRITE_E2E_PUBLIC;
+const PORT = Number(process.env.FERRITE_E2E_WEB_PORT ?? 41000 + (createHash("sha1").update(import.meta.dirname).digest().readUInt16BE(0) % 2000) + (PUBLIC ? 1 : 0));
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -34,7 +36,7 @@ export default defineConfig({
   },
   projects: [{ name: radio ? "radio" : "sim" }],
   webServer: {
-    command: `node node_modules/vite/bin/vite.js preview --port ${PORT} --strictPort`,
+    command: `node node_modules/vite/bin/vite.js preview --port ${PORT} --strictPort${PUBLIC ? " --outDir target/e2e-public" : ""}`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,

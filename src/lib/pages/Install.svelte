@@ -1,5 +1,5 @@
 <script lang="ts">
-  import RadioChoice from "../components/RadioChoice.svelte";
+  import RadioPick from "../components/RadioPick.svelte";
   import { RM08_BUILD } from "../rm08build";
   import NotOnThisRadio from "../components/NotOnThisRadio.svelte";
   import Rm08Start from "../components/Rm08Start.svelte";
@@ -39,7 +39,7 @@
   }
 </script>
 
-{#if RM08_BUILD}<RadioChoice />{/if}
+<RadioPick />
 {#if RM08_BUILD && (rm08Radio.shownModel?.id === RM08 || (!rm08Radio.shownModel && (rm08install.holds || rm08install.chosen)))}
 <Rm08Start kind="install" />
 {:else}

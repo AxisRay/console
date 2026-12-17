@@ -1,4 +1,5 @@
-// A release build carries no way into the RM-08 (src/lib/rm08build.ts): none of its pages' or wizard's texts, no RM-08
+// A release build carries no way into the RM-08 (src/lib/rm08build.ts), only that it's coming (src/lib/comingsoon.ts):
+// none of its pages' or wizard's texts, no RM-08
 // wasm core, no .binX, no manifest entry for one, and no public/firmware/tmp/ (a bench backup) in any build.
 //   node scripts/check-release.mjs <dir>          a release build (dist/, dist-single/ or the desktop app's)
 //   node scripts/check-release.mjs <dir> --rm08   the RM-08 tester build: all of it there (no tmp/ either)
@@ -27,9 +28,17 @@ const code = files.filter((p) => /\.(js|html)$/.test(p)).map((p) => readFileSync
 // Texts only the RM-08's entry points carry: the wizard (its saved place, its power-on prompt), the radio choice,
 // the connect modal's and the bar's USB way, the picker's, the RM-08 install's saved job, and the Ferrite Touch
 // panel's way in (the bar's button, its dialog, its saved address).
-const MARKS = ["rm08-wizard", "EXIT and BAND", 'name="radio-kind"', "USB (RM-08)", "Connect with USB", "Pick the RM-08", "rm08-job", "rm08-chosen", "Ferrite Touch", "ferrite-console-touch"];
+const MARKS = ["rm08-wizard", "EXIT and BAND", "The mobile radio, over its USB-C DATA port", "The RM-08's USB-C DATA port: Live View", "Connect with USB", "Pick the RM-08", "rm08-job", "rm08-chosen", "Ferrite Touch", "ferrite-console-touch"];
 const problems = [];
 for (const m of MARKS) if (code.includes(m) !== rm08) problems.push(rm08 ? `missing: "${m}"` : `RM-08 text in the build: "${m}"`);
+
+// The RM-08 in a release build: only that it's coming (src/lib/comingsoon.ts), and exactly in those words. A release
+// build has them (the welcome's and the pages' radio choice, a radio that answers as an RM-08); the tester build doesn't.
+const SOON = [...readFileSync(new URL("../src/lib/comingsoon.ts", import.meta.url), "utf8").matchAll(/^export const RM08_SOON\w* = "([^"]+)";/gm)].map((m) => m[1]);
+if (SOON.length !== 2) problems.push("src/lib/comingsoon.ts: its two coming-soon texts not found");
+for (const t of SOON) if (code.includes(t) === rm08) problems.push(rm08 ? `the coming-soon text in the RM-08 tester build: "${t}"` : `missing: "${t}"`);
+for (const m of code.matchAll(/[^`"'<>]*(RM-08[^`"'<>]*coming soon|coming soon[^`"'<>]*RM-08)[^`"'<>]*/gi))
+  if (!SOON.includes(m[0].trim())) problems.push(`an RM-08 coming-soon text not in src/lib/comingsoon.ts: "${m[0].trim()}"`);
 
 const rm08Files = files.filter((p) => /core-rm08|\.binx(\.minisig)?$/i.test(rel(p))).map(rel);
 if (!rm08 && rm08Files.length) problems.push(`RM-08 files in the build: ${rm08Files.join(", ")}`);

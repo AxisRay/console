@@ -90,11 +90,13 @@ test("usb: an RM-08 over USB: connects, is an RM-08, shows its landscape screen 
   await shot(page, info, "usb-rm08-channels");
 });
 
-test("usb: the connect choices: USB (RM-08) where WebHID is", async ({ page }, info) => {
+test("usb: the connect choices: the RM-08's USB where WebHID is", async ({ page }, info) => {
   await noSaveDialog(page);
   await page.goto("/#/live");
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("button", { name: /USB \(RM-08\)/ })).toBeVisible();
+  await dialog.locator('[data-k="radio-card"][data-slug="rm08"]').click(); // step one: the radio
+  await expect(dialog.getByRole("button", { name: /^USB The RM-08's USB-C DATA port/ })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /^Cable/ })).toHaveCount(0); // the RT-950 Pro's ways aren't the RM-08's
   await shot(page, info, "usb-connect-choices");
   await closeWelcome(page);
   await expect(page.getByRole("button", { name: "Connect with USB" })).toBeEnabled();

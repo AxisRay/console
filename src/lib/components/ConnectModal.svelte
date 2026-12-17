@@ -6,6 +6,9 @@
   import type { TransportKind } from "../transport";
   import { DEV_TOOLS } from "../devtools";
   import { RM08_BUILD } from "../rm08build";
+  import RadioGrid from "./RadioGrid.svelte";
+  import { RADIOS, radioCard } from "../radios";
+  import { radioPick } from "../radiopick.svelte";
   import Wordmark from "./Wordmark.svelte";
   import NativePicker from "./NativePicker.svelte";
   import { picker } from "../picker.svelte";
@@ -19,13 +22,30 @@
   const avail = $derived(radio.available());
   let pin = $state("");
 
-  const ways: { kind: TransportKind; name: string; line: string }[] = [
-    { kind: "cable", name: "Cable", line: "The programming cable. Everything works over it, firmware updates too." },
-    { kind: "bluetooth", name: "Bluetooth", line: "No cable: Live View, channels, settings and APRS." },
-    // The RM-08's USB-C DATA port (WebHID, or the desktop app's hidapi): offered only where it can open.
-    ...(RM08_BUILD && avail.usb === true ? [{ kind: "usb" as TransportKind, name: "USB (RM-08)", line: "The RM-08's USB-C DATA port: Live View, reading, firmware updates." }] : []),
-    ...(DEV_TOOLS ? [{ kind: "demo" as TransportKind, name: "Demo radio", line: "A simulated radio (developer builds)." }] : []),
-  ];
+  // Step one: the radio (radios.ts); step two: its ways to connect. Each visit starts at step one.
+  let chosen = $state("");
+  const card = $derived(radioCard(chosen));
+  function choose(slug: string) {
+    radio.error = "";
+    chosen = slug;
+    radioPick.pick(slug);
+  }
+
+  const WAYS: Record<string, { name: string; line: string }> = {
+    cable: { name: "Cable", line: "The programming cable. Everything works over it, firmware updates too." },
+    bluetooth: { name: "Bluetooth", line: "No cable: Live View, channels, settings and APRS." },
+    // The RM-08's USB-C DATA port (WebHID, or the desktop app's hidapi): offered only where it can open; in the
+    // RM-08 tester build only (a release build's bundle keeps none of it).
+    ...(RM08_BUILD ? { usb: { name: "USB", line: "The RM-08's USB-C DATA port: Live View, reading, firmware updates." } } : {}),
+    demo: { name: "Demo radio", line: "A simulated radio (developer builds)." },
+  };
+  const ways = $derived(
+    ([...(card?.ways ?? [])] as string[])
+      .filter((k) => k !== "touch" && (k !== "usb" || (RM08_BUILD && avail.usb === true)))
+      .concat(DEV_TOOLS && chosen === "rt950" ? ["demo"] : [])
+      .map((k) => ({ kind: k as TransportKind, ...WAYS[k] })),
+  );
+  const touch = $derived(!!card?.ways.includes("touch"));
 
   // A cable that gets no answer is most often a radio still on Radtel's firmware.
   const noAnswer = $derived(/no answer/i.test(radio.error));
@@ -85,22 +105,30 @@
       <NativePicker inline />
     {:else}
       <h2 id="connect-title">Connect your radio</h2>
-      <div class="ways">
-        {#each ways as w (w.kind)}
-          {@const ok = avail[w.kind] === true}
-          <button class="way" class:primary={w.kind === "cable"} disabled={!ok || radio.phase === "connecting"} onclick={() => radio.connect(w.kind)}>
-            <span class="name">{w.name}</span>
-            <span class="line">{ok ? w.line : String(avail[w.kind])}</span>
-          </button>
-        {/each}
-        {#if RM08_BUILD}
-          <!-- The RM-08 on a Ferrite Touch panel's USB, over the network: its own dialog (address, access code) -->
-          <button class="way" disabled={radio.phase === "connecting"} onclick={() => (rm08touch.open = true)}>
-            <span class="name">Ferrite Touch (RM-08)</span>
-            <span class="line">An RM-08 on a Ferrite Touch panel, over your network.</span>
-          </button>
-        {/if}
-      </div>
+      {#if !card}
+        <p class="step">Which radio is it?</p>
+        <RadioGrid radios={RADIOS} value="" compact onpick={choose} />
+      {:else}
+        <p class="step" data-k="radio-chosen">{card.name} <button class="link" onclick={() => (chosen = "")}>Other radio</button></p>
+        <div class="ways">
+          {#each ways as w (w.kind)}
+            {@const ok = avail[w.kind] === true}
+            <button class="way" class:primary={w.kind === "cable"} disabled={!ok || radio.phase === "connecting"} onclick={() => radio.connect(w.kind)}>
+              <span class="name">{w.name}</span>
+              <span class="line">{ok ? w.line : String(avail[w.kind])}</span>
+            </button>
+          {/each}
+          {#if RM08_BUILD}
+            {#if touch}
+              <!-- The RM-08 on a Ferrite Touch panel's USB, over the network: its own dialog (address, access code) -->
+              <button class="way" disabled={radio.phase === "connecting"} onclick={() => (rm08touch.open = true)}>
+                <span class="name">Ferrite Touch</span>
+                <span class="line">An RM-08 on a Ferrite Touch panel, over your network.</span>
+              </button>
+            {/if}
+          {/if}
+        </div>
+      {/if}
       {#if radio.phase === "connecting"}<p class="busy" role="status">Connecting…</p>{/if}
       {#if RM08_BUILD && radio.usbFound && radio.phase === "idle"}
         <div class="found" role="alert" data-k="usb-found">
@@ -187,6 +215,14 @@
   }
   .found .btn {
     align-self: flex-start;
+  }
+  .step {
+    margin: 0;
+    text-align: center;
+    color: var(--sub);
+  }
+  .step .link {
+    margin-left: 8px;
   }
   .ways {
     display: flex;

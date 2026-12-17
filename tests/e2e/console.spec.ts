@@ -6,11 +6,18 @@ import { closeWelcome, connect, disconnect, expect, openConsole, test } from "./
 test.afterEach(async ({ page }) => disconnect(page));
 
 const welcome = (page: Page) => page.getByRole("dialog", { name: "Connect your radio" });
+/** Step one: the radio's card (radios.ts), then its ways to connect. */
+const pick = (page: Page, slug: string) => welcome(page).locator(`[data-k="radio-card"][data-slug="${slug}"]`).click();
 const visit = (page: Page, bridge: string, section = "live") => page.goto(`/?bridge=${encodeURIComponent(bridge)}#/${section}`);
 
-test("welcome: opens on a visit with Cable and Bluetooth; Look around and Esc close it", async ({ page, bridge }) => {
+test("welcome: opens on a visit with the radios first, then Cable and Bluetooth; Look around and Esc close it", async ({ page, bridge }) => {
   await visit(page, bridge);
   await expect(welcome(page)).toBeVisible();
+  // step one: the radios (the RM-08's card in this, the developer-tools build, can be picked); no ways yet
+  await expect(welcome(page).locator('[data-k="radio-card"]')).toHaveCount(2);
+  await expect(welcome(page).getByRole("button", { name: /^Cable/ })).toHaveCount(0);
+  await pick(page, "rt950");
+  await expect(welcome(page).locator('[data-k="radio-chosen"]')).toContainText("RT-950 Pro");
   await expect(welcome(page).getByRole("button", { name: /^Cable/ })).toBeVisible();
   await expect(welcome(page).getByRole("button", { name: /^Bluetooth/ })).toBeVisible();
   await welcome(page).getByRole("button", { name: "Look around without a radio" }).click();
@@ -28,6 +35,7 @@ test("welcome: a browser without Web Serial or Web Bluetooth says why, as text",
     for (const k of ["serial", "bluetooth"]) Object.defineProperty(Navigator.prototype, k, { get: () => undefined, configurable: true });
   });
   await visit(page, bridge);
+  await pick(page, "rt950");
   const cable = welcome(page).getByRole("button", { name: /^Cable/ });
   const bt = welcome(page).getByRole("button", { name: /^Bluetooth/ });
   await expect(cable).toBeDisabled();

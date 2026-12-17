@@ -99,13 +99,13 @@ function keepFirmware(name, rm08) {
 }
 
 // A release build (not the RM-08 tester build, src/lib/rm08build.ts) without the RM-08: every use of its state (the
-// wizard, its install, its panel) and its pages (the radio choice, the wizard, Install's and Firmware's RM-08 cards, its
+// wizard, its install, its panel) and its pages (the wizard, Install's and Firmware's RM-08 cards, its
 // face and mirror) sits behind `if (RM08_BUILD)`, false there, but the bundler keeps a module that builds state when
 // imported (the wizard reads sessionStorage). So in that build an import of one from outside the RM-08's own files
 // gets an empty stand-in (its exports' names, each undefined), and the RM-08's wasm core (src/core-wasm/core-rm08.js,
 // 2 MB, behind useCoreFor's `if (RM08_BUILD)`) a stub: the bundler would still emit a dead import()'s chunk.
-const RM08_ENTRY = /\/src\/lib\/(rm08(panel|install|wizard|touch)\.svelte\.ts|components\/(Rm08[^/]*|RadioChoice)\.svelte)$/;
-const RM08_OWN = /\/src\/lib\/(rm08[^/]*\.ts|components\/Rm08[^/]*\.svelte|components\/RadioChoice\.svelte)$/;
+const RM08_ENTRY = /\/src\/lib\/(rm08(panel|install|wizard|touch)\.svelte\.ts|components\/Rm08[^/]*\.svelte)$/;
+const RM08_OWN = /\/src\/lib\/(rm08[^/]*\.ts|components\/Rm08[^/]*\.svelte)$/;
 function rm08Off(rm08) {
   const core = "\0ferrite-no-rm08-core";
   const off = "\0ferrite-no-rm08:";
@@ -116,7 +116,7 @@ function rm08Off(rm08) {
     async resolveId(x, importer, opts) {
       if (rm08) return null;
       if (/core-wasm\/core-rm08\.js$/.test(x)) return core;
-      if (!/rm08|Rm08|RadioChoice/.test(x) || !importer || RM08_OWN.test(importer.replaceAll("\\", "/"))) return null;
+      if (!/rm08|Rm08/.test(x) || !importer || RM08_OWN.test(importer.replaceAll("\\", "/"))) return null;
       const r = await this.resolve(x, importer, { ...opts, skipSelf: true });
       return r && RM08_ENTRY.test(r.id.replaceAll("\\", "/")) ? off + r.id : null;
     },
@@ -133,10 +133,11 @@ function rm08Off(rm08) {
 
 // `vite build --mode single` (npm run build:single): Console as one HTML file that runs opened from disk, everything
 // inlined (scripts, styles, fonts, the wasm core, the firmware), in dist-single/.
-// The RM-08 tester build (src/lib/rm08build.ts): VITE_RM08=1, the dev server, or the developer-tools build.
+// The RM-08 tester build (src/lib/rm08build.ts): VITE_RM08=1, the dev server, or the developer-tools build;
+// VITE_RM08=0 a release build's RM-08 even so (`npm run e2e:public`: the developer tools, the RM-08 coming soon).
 export default defineConfig(({ mode, command }) => {
   const env = { ...loadEnv(mode, process.cwd(), "VITE_"), ...process.env };
-  const rm08 = command === "serve" || env.VITE_RM08 === "1" || env.VITE_DEV_TOOLS === "1";
+  const rm08 = env.VITE_RM08 !== "0" && (command === "serve" || env.VITE_RM08 === "1" || env.VITE_DEV_TOOLS === "1");
   return {
     // Relative asset paths in the single file, so BASE_URL ("./") also prefixes the embedded paths appfetch.ts strips.
     base: mode === "single" ? "./" : "/",

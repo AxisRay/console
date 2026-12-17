@@ -1,5 +1,5 @@
 <script lang="ts">
-  import RadioChoice from "../components/RadioChoice.svelte";
+  import RadioPick from "../components/RadioPick.svelte";
   import { RM08_BUILD } from "../rm08build";
   // Tools › Firmware Update: a Ferrite update file (.ffw, ferrite decision 335) or a bare .btf into a radio already on
   // Ferrite, over the cable. The checks and the
@@ -101,7 +101,7 @@
 </script>
 
 <!-- The RM-08 (connected, or found over USB on stock or in its bootloader): a .binX through its USB bootloader. -->
-{#if RM08_BUILD}<RadioChoice />{/if}
+<RadioPick compact />
 {#if RM08_BUILD && (radio.shownModel?.update === "binx" || (!radio.shownModel && (rm08install.holds || rm08install.chosen)))}
 <Rm08Firmware />
 {:else}
@@ -122,7 +122,7 @@
     {#if showFlavours}
       <h2 class="pick">Change flavour</h2>
       <p class="sub">The same Ferrite, drawn another way. Your channels and settings stay.</p>
-      <FlavourGrid flavours={flavours} value={firmware.flavour} mine={connected ? firmware.radioFlavour : null} disabled={firmware.running} onpick={(f) => firmware.setFlavour(f)} />
+      <FlavourGrid compact flavours={flavours} value={firmware.flavour} mine={connected ? firmware.radioFlavour : null} disabled={firmware.running} onpick={(f) => firmware.setFlavour(f)} />
       {#if keepable || firmware.flavour === null}
       <div class="row">
         <button class="btn quiet" data-k="flavour-keep" disabled={firmware.running} onclick={keep}>{keepable && firmware.flavour !== firmware.radioFlavour ? `Keep ${flavourName(firmware.radioFlavour)}` : "Done"}</button>

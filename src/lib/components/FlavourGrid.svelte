@@ -3,9 +3,9 @@
   // in it (Ferrite's simulator renders), its name and its text (flavours.ts). Two columns, one on a narrow window;
   // more flavours add rows. A flavour Console has no pictures of shows its card without them.
   import { flavourName, flavourText } from "../flavours";
-  import stdHome from "../../assets/flavours/standard-home.png?url";
+  import stdRadio from "../../assets/radios/rt950.svg?url";
   import stdMenu from "../../assets/flavours/standard-menu.png?url";
-  import xlHome from "../../assets/flavours/xl-home.png?url";
+  import xlRadio from "../../assets/radios/rt950-xl.svg?url";
   import xlMenu from "../../assets/flavours/xl-menu.png?url";
 
   let {
@@ -15,6 +15,7 @@
     disabled = false,
     mine = null,
     label = "Flavour",
+    compact = false,
   }: {
     flavours: string[];
     /** The flavour chosen (null: none yet). */
@@ -24,29 +25,32 @@
     /** The flavour the connected radio runs, marked "On your radio" (null: none connected). */
     mine?: string | null;
     label?: string;
+    /** Smaller pictures (the Update tab: its summary and button stay in view). */
+    compact?: boolean;
   } = $props();
 
-  // By slug: the home screen, then a settings list (sim/golden/000-home.png, 052-d3-settings-list.png).
-  const PICTURES: Record<string, { src: string; what: string }[]> = {
+  // By slug: the radio with its home screen in that flavour (src/assets/radios/, scripts/radio-pictures.mjs), then a
+  // settings list (sim/golden/052-d3-settings-list.png). `radio`: the whole radio, drawn; else the screen alone.
+  const PICTURES: Record<string, { src: string; what: string; radio?: boolean }[]> = {
     "": [
-      { src: stdHome, what: "home screen" },
+      { src: stdRadio, what: "the radio's home screen", radio: true },
       { src: stdMenu, what: "a settings menu" },
     ],
     xl: [
-      { src: xlHome, what: "home screen" },
+      { src: xlRadio, what: "the radio's home screen", radio: true },
       { src: xlMenu, what: "a settings menu" },
     ],
   };
   const group = `flavour-${Math.random().toString(36).slice(2, 8)}`;
 </script>
 
-<div class="grid" role="radiogroup" aria-label={label} data-k="flavour-grid">
+<div class="grid" class:compact role="radiogroup" aria-label={label} data-k="flavour-grid">
   {#each flavours as f (f)}
     <label class="flavour" class:on={value === f} class:off={disabled} data-k="flavour-card" data-slug={f}>
       <input type="radio" name={group} value={f} checked={value === f} {disabled} onchange={() => onpick(f)} />
       {#if PICTURES[f]}
         <span class="pics">
-          {#each PICTURES[f] as p (p.src)}<img src={p.src} alt={`${flavourName(f)}: ${p.what}`} width="240" height="320" loading="lazy" />{/each}
+          {#each PICTURES[f] as p (p.src)}<img src={p.src} alt={`${flavourName(f)}: ${p.what}`} class:radio={p.radio} loading="lazy" />{/each}
         </span>
       {/if}
       <span class="head">
@@ -100,19 +104,30 @@
     pointer-events: none;
   }
   .pics {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    display: flex;
+    gap: 12px;
+    align-items: flex-end;
+    justify-content: center;
+    height: 220px;
+  }
+  .compact .pics {
+    height: 130px;
   }
   img {
     display: block;
-    width: 100%;
-    max-width: 240px;
-    height: auto;
+    height: 100%;
+    width: auto;
+    min-width: 0;
+    object-fit: contain;
+  }
+  /* the screen alone: as tall as the radio's own screen reads, framed */
+  img:not(.radio) {
+    height: 62%;
     aspect-ratio: 3 / 4;
     border-radius: 6px;
     border: 1px solid var(--line);
     background: #000;
+    margin-bottom: 14%;
   }
   .head {
     display: flex;

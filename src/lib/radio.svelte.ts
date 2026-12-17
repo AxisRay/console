@@ -13,6 +13,7 @@ import { BridgeTransport } from "./transport/bridge";
 import { HidTransport, UsbOpenError, type ReportPort } from "./transport/hidpipe";
 import { sleep } from "./transport/types";
 import { RM08_BUILD } from "./rm08build";
+import { RM08_SOON, unknownModel } from "./comingsoon";
 import { rm08touch } from "./rm08touch.svelte";
 
 /** "updating": Firmware Update holds the cable (no link: the bootloader's protocol, or waiting for the restart).
@@ -434,13 +435,11 @@ class Radio {
       // The radio (HELLO's model byte): Console's facts for it, and the core built for it (help texts, settings).
       // An RM-08 over USB whose Ferrite sends no model byte yet (before the link's change, CONSOLE-RM08.md 2) is
       // still an RM-08: the USB identity says so.
-      const model = modelById(hello.model === RT950 && t.kind === "usb" ? RM08 : hello.model);
-      if (!model)
-        throw new Error(
-          !RM08_BUILD && hello.model === RM08
-            ? "This radio is an RM-08: this Console is for the RT-950 Pro (the RM-08's support is in its tester build)."
-            : `This radio (model ${hello.model}) is newer than this Console: update Console.`,
-        );
+      const id = hello.model === RT950 && t.kind === "usb" ? RM08 : hello.model;
+      const model = modelById(id);
+      // An RM-08 in a release build: only that its support is coming (comingsoon.ts), nothing read or written.
+      // (The text passed in, not looked up there, so the tester build's bundle drops it: check-release.mjs --rm08.)
+      if (!model) throw new Error(unknownModel(id, RM08_BUILD ? "" : RM08_SOON));
       await useCoreFor(model.id);
       this.model = model;
       link.writesRefused = this.writeRefusal;
@@ -877,7 +876,8 @@ class Radio {
     // The chooser closed without a pick: not an error worth a banner.
     const cancelled = (e as Error)?.name === "NotFoundError" && /cancel|no port selected|chooser/i.test(msg);
     await this.teardown();
-    this.error = cancelled || quiet ? "" : msg;
+    // An RM-08 on USB in a release build (only the developer tools' bridge reaches one there): its coming-soon line.
+    this.error = cancelled || quiet ? "" : !RM08_BUILD && e instanceof UsbOpenError ? RM08_SOON : msg;
     // An RM-08 without Ferrite's link (stock, or its bootloader): the Firmware page's options for it.
     if (RM08_BUILD && e instanceof UsbOpenError && (e.firmware === "stock" || e.firmware === "silent") && e.reopen && !quiet)
       this.usbFound = { firmware: e.firmware, label: e.label || "USB (RM-08)", open: e.reopen };

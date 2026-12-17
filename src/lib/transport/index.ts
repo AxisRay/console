@@ -5,6 +5,7 @@ import { HidTransport } from "./hidpipe";
 import { isTauri, NativeHidPort, NativeTransport } from "./native";
 import type { Transport, TransportKind, TransportProvider } from "./types";
 import { RM08_BUILD } from "../rm08build";
+import { RM08_SOON } from "../comingsoon";
 import { WebBluetoothTransport, webBluetooth } from "./webbluetooth";
 import { WebSerialTransport, webSerial } from "./webserial";
 import { requestWebHid, webHid } from "./webhid";
@@ -19,8 +20,8 @@ export const provider: TransportProvider = {
     return {
       cable: why(!!webSerial(), "Web Serial", "Chrome, Edge or Firefox"),
       bluetooth: why(!!webBluetooth(), "Web Bluetooth", "Chrome or Edge"),
-      // The RM-08's USB link: only in the RM-08 tester build (rm08build.ts).
-      usb: RM08_BUILD ? why(!!webHid(), "WebHID", "Chrome or Edge") : "This Console is for the RT-950 Pro.",
+      // The RM-08's USB link: only in the RM-08 tester build (rm08build.ts); a release build doesn't look at USB.
+      usb: RM08_BUILD ? why(!!webHid(), "WebHID", "Chrome or Edge") : RM08_SOON,
       demo: true,
     };
   },

@@ -317,11 +317,14 @@ test("install: UPD-37 the flavours as cards with their pictures, Standard chosen
   const cards = page.locator('[data-k="flavour-card"]');
   await expect(cards.locator('[data-k="flavour-name"]')).toHaveText(["Standard", "Ferrite XL"]);
   await expect(cards.nth(1).locator('[data-k="flavour-text"]')).toContainText("16 px");
-  // each card's two pictures load (the home screen and a settings menu, 240x320)
+  // each card's two pictures load: the radio with its home screen in that flavour (src/assets/radios/), and a
+  // settings menu (240x320)
   for (const img of await cards.locator("img").all()) {
     await img.scrollIntoViewIfNeeded();
-    await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBe(240);
+    const radio = await img.evaluate((i: HTMLImageElement) => i.classList.contains("radio"));
+    await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBe(radio ? 352 : 240);
   }
+  await expect(cards.locator("img.radio")).toHaveCount(2);
   await expect(cards.nth(0).locator("input")).toBeChecked();
   await expect(page.getByRole("button", { name: "Start install (Standard)…" })).toBeVisible();
   await cards.nth(1).click();
