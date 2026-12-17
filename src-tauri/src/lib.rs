@@ -7,6 +7,8 @@
 //! - `transport_open(kind, id, events)`: opens a port by name or a radio by device ID; bytes and the close reason
 //!   come back on the `events` channel (an ArrayBuffer per read, a string when the link drops). Kind "usb" (the
 //!   RM-08, id = hidapi's path) moves whole 64-byte HID reports instead: one per event and per `transport_write`.
+//!   Kind "touch" (the RM-08 through a Ferrite Touch panel, id = its relay's ws:// URL with the access code) moves
+//!   the same reports over the panel's WebSocket (touch.rs). `touch_find(ms)`: the panels mDNS finds.
 //! - `transport_write(bytes)`, `transport_set_baud(rate)` (the cable), `transport_close()`.
 //! - `save_file` (raw body, the `x-name` header): the native save dialog, the file written and read back; the path,
 //!   or null when cancelled (the Install page's backup, BACKUP-2; the .ferrite codeplug's Save as… and Back up radio).
@@ -16,6 +18,7 @@ mod debug;
 mod hid;
 mod locate;
 mod serial;
+mod touch;
 
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::State;
@@ -49,6 +52,7 @@ enum Open {
     Serial(serial::SerialLink),
     Ble(ble::BleLink),
     Hid(hid::HidLink),
+    Touch(touch::TouchLink),
 }
 
 #[derive(Default)]
@@ -66,6 +70,9 @@ impl App {
             Some(Open::Ble(b)) => b.close().await,
             Some(Open::Hid(h)) => {
                 let _ = tauri::async_runtime::spawn_blocking(move || h.close()).await;
+            }
+            Some(Open::Touch(t)) => {
+                let _ = tauri::async_runtime::spawn_blocking(move || t.close()).await;
             }
             None => {}
         }
@@ -166,7 +173,8 @@ async fn transport_open(
     id: String,
     events: Channel<InvokeResponseBody>,
 ) -> Result<Opened, String> {
-    debug::line(&format!("transport_open {kind} {id}"));
+    // never the access code in the log: the Touch's URL without its query
+    debug::line(&format!("transport_open {kind} {}", if kind == "touch" { touch::shown(&id) } else { &id }));
     let r = open_transport(&app, kind, id, events).await;
     debug::result("transport_open", &r.as_ref().map(|o| (&o.label, o.baud)).map_err(|e| e.clone()));
     r
@@ -195,6 +203,13 @@ async fn open_transport(
             let opened = Opened { label: h.label.clone(), baud: None };
             (Open::Hid(h), opened)
         }
+        "touch" => {
+            let t = tauri::async_runtime::spawn_blocking(move || touch::TouchLink::open(&id, sink(events)))
+                .await
+                .map_err(|e| e.to_string())??;
+            let opened = Opened { label: t.label.clone(), baud: None };
+            (Open::Touch(t), opened)
+        }
         "bluetooth" => {
             let b = app.central.open(&id, sink(events)).await?;
             let opened = Opened { label: b.label.clone(), baud: None };
@@ -212,6 +227,7 @@ async fn transport_write(app: State<'_, App>, bytes: Vec<u8>) -> Result<(), Stri
         Some(Open::Serial(s)) => s.write(&bytes),
         Some(Open::Ble(b)) => b.write(&bytes).await,
         Some(Open::Hid(h)) => h.write(&bytes),
+        Some(Open::Touch(t)) => t.write(&bytes),
         None => Err("Not connected.".into()),
     };
     if debug::on() {
@@ -237,6 +253,14 @@ async fn transport_unlock(app: State<'_, App>, token: Vec<u8>) -> Result<(), Str
         Some(Open::Ble(b)) => b.unlock(&token).await,
         _ => Err("Only Bluetooth has a speed unlock.".into()),
     }
+}
+
+/// Ferrite Touch panels on the network (mDNS, for `ms` milliseconds): touch.rs.
+#[tauri::command]
+async fn touch_find(ms: u64) -> Result<Vec<touch::Found>, String> {
+    let r = tauri::async_runtime::spawn_blocking(move || touch::find(ms)).await.map_err(|e| e.to_string())?;
+    debug::result("touch_find", &r.as_ref().map(|f| f.len()).map_err(|e| e.clone()));
+    r
 }
 
 #[tauri::command]
@@ -434,6 +458,7 @@ pub fn run() {
             locate::here,
             serial_ports,
             hid_devices,
+            touch_find,
             ble_scan_start,
             transport_unlock,
             ble_devices,

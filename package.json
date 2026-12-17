@@ -21,7 +21,12 @@
     "bundle-firmware": "node scripts/bundle-firmware.mjs",
     "build:dev": "npm run wasm && npm run fonts && VITE_DEV_TOOLS=1 vite build",
     "build:single": "npm run wasm && npm run fonts && vite build --mode single",
-    "build:app": "npm run wasm && npm run fonts && vite build --mode app"
+    "build:app": "npm run wasm && npm run fonts && vite build --mode app",
+    "build:rm08": "npm run wasm && npm run fonts && VITE_RM08=1 vite build",
+    "build:single:rm08": "npm run wasm && npm run fonts && VITE_RM08=1 vite build --mode single",
+    "build:app:rm08": "npm run wasm && npm run fonts && VITE_RM08=1 vite build --mode app",
+    "tauri:build:rm08": "tauri build --config \"{\\\"build\\\":{\\\"beforeBuildCommand\\\":\\\"npm run build:app:rm08\\\"}}\"",
+    "check:release": "vite build --outDir target/release-check && node scripts/check-release.mjs target/release-check"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",

@@ -106,6 +106,8 @@ runs over it unchanged (transport kind `"usb"`).
 | Desktop | `src-tauri/src/hid.rs` (hidapi; the shell moves whole reports, the protocol stays in the webview) |
 | Without a radio | `tools/bridge.py --fake-rm08 127.0.0.1:PORT` (a fake RM-08, `tools/fakerm08.py`, in front of `ferrite-sim --term-tcp PORT`); `--fake-rm08-mode stock` for the backup |
 | On a radio, from scripts | `tools/bridge.py --hid` (needs `pip install hid`) |
+| Through a Ferrite Touch panel (the RM-08's remote head) | `src/lib/rm08touch.ts`, `rm08touch.svelte.ts`, `components/Rm08Touch.svelte`; desktop: `src-tauri/src/touch.rs` |
+| A fake panel | `tools/bridge.py --fake-rm08 127.0.0.1:PORT --touch CODE` (`--touch-no-radio`); `tests/e2e/touch.spec.ts` |
 
 - The bridge's "hid" target carries whole 64-byte reports per WebSocket frame, not the decoded bytes, so Console's
   own framing runs in the tests too.
@@ -135,6 +137,15 @@ runs over it unchanged (transport kind `"usb"`).
 - The e2e tests (`tests/e2e/usb.spec.ts`) use `FERRITE_E2E_RM08_SIM` (a `ferrite-sim` built with
   `--features radio-rm08`, e.g. `cargo build -p ferrite-sim --features radio-rm08 --target-dir /tmp/sim-rm08` in
   `../ferrite`), else `../ferrite/target-rm08/debug/ferrite-sim`, else the RT-950's simulator.
+- Ferrite Touch (RM-08 tester build only): the panel is the radio's USB host and relays its reports at
+  `ws://HOST/bridge?token=CODE` (tools/bridge.py's "hid" protocol). "Ferrite Touch" in the bar, the welcome and the
+  RM-08 wizard opens a dialog for the address (default `rm08head.local`) and access code, kept in local storage; the
+  code goes only into the relay's URL, never into a message or the debug log. The desktop app opens the socket in the
+  shell (`touch.rs`, tungstenite; its page is a secure origin on macOS and Linux, where ws:// is mixed content) and
+  lists the panels mDNS finds (`touch_find`, mdns-sd: `_http._tcp` named "RM-08 remote head", or `_rm08head._tcp`). A
+  browser has no mDNS, and only a Console on localhost may open it (the panel's Origin rule; an https page can't open
+  ws:// at all): the dialog says so. Against a relay from Rust: `FERRITE_TOUCH_URL=ws://... cargo test -p
+  ferrite-console-app -- --ignored touch`.
 - Linux: the user needs access to `/dev/hidraw*` for 2E3C:5745, in Chrome as in the app: copy
   `tools/desktop/linux/70-ferrite-rm08.rules` to `/etc/udev/rules.d/`, `sudo udevadm control --reload && sudo udevadm
   trigger`, and plug the radio in again. Building the app needs libudev (`libudev-dev`, `systemd-devel`).

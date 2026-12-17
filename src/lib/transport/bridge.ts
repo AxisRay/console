@@ -194,26 +194,44 @@ export class BridgeTransport implements Transport {
   }
 }
 
+/** The bridge refused this client: its `{"error": ...}` in its own words (the Ferrite Touch panel's reasons). */
+export class BridgeRefused extends Error {
+  constructor(readonly reason: string) {
+    super(`Bridge: ${reason}`);
+    this.name = "BridgeRefused";
+  }
+}
+
+/** Another bridge than tools/bridge.py speaking its protocol (the Ferrite Touch panel's relay): its name in the
+ *  messages, the address shown (never the URL, which may carry an access code), and its close reasons in words. */
+export type BridgeOpts = { name: string; shown: string; label: string; closed: (why: string) => string };
+
 /** Opens the bridge's WebSocket and waits for its hello. */
-async function connect(url: string): Promise<{ ws: WebSocket; hello: Hello }> {
+async function connect(url: string, o?: BridgeOpts): Promise<{ ws: WebSocket; hello: Hello }> {
   const ws = new WebSocket(url);
   ws.binaryType = "arraybuffer";
+  const where = o ? o.shown : url;
   const hello = await new Promise<Hello>((ok, fail) => {
-    const timer = setTimeout(() => fail(new Error(`The bridge at ${url} didn't answer.`)), 4000);
+    const timer = setTimeout(() => {
+      ws.close();
+      fail(new Error(o ? `${o.name} at ${where} didn't answer.` : `The bridge at ${url} didn't answer.`));
+    }, 4000);
+    // the first answer wins: a refusal's close (and the error a browser reports with it) come after it
     ws.onerror = () => {
       clearTimeout(timer);
-      fail(new Error(`No bridge at ${url}: start tools/bridge.py (--tcp for the simulator, --serial for the radio).`));
+      fail(new Error(o ? `No answer from ${o.name} at ${where}.` : `No bridge at ${url}: start tools/bridge.py (--tcp for the simulator, --serial for the radio).`));
     };
     ws.onclose = (e) => {
       clearTimeout(timer);
-      fail(new Error(`The bridge closed (${e.code}${e.reason ? `: ${e.reason}` : ""}).`));
+      fail(new Error(`${o ? o.name : "The bridge"} closed (${e.code}${e.reason ? `: ${e.reason}` : ""}).`));
     };
     ws.onmessage = (m) => {
       if (typeof m.data !== "string") return;
       const msg = JSON.parse(m.data) as Control;
       clearTimeout(timer);
       if (msg.bridge) ok(msg as Hello);
-      else fail(new Error(`Bridge: ${msg.error ?? m.data}`));
+      else if (msg.error) fail(new BridgeRefused(msg.error));
+      else fail(new Error(`Bridge: ${m.data}`));
     };
   });
   return { ws, hello };
@@ -229,34 +247,40 @@ export class BridgeHidPort implements ReportPort {
     private ws: WebSocket,
     private url: string,
     readonly label: string,
+    private o?: BridgeOpts,
   ) {}
 
-  static async open(url = bridgeUrl()): Promise<BridgeHidPort> {
-    const { ws, hello } = await connect(url);
+  /** `o`: another bridge speaking this protocol (the Ferrite Touch panel's relay, rm08touch.svelte.ts). */
+  static async open(url = bridgeUrl(), o?: BridgeOpts): Promise<BridgeHidPort> {
+    const { ws, hello } = await connect(url, o);
     if (hello.target !== "hid") {
       ws.close();
       throw new Error(`The bridge is to ${hello.target} ${hello.name}, not an RM-08's USB (tools/bridge.py --hid or --fake-rm08).`);
     }
-    const p = new BridgeHidPort(ws, url, `Bridge (RM-08 USB ${hello.name})`);
+    const p = new BridgeHidPort(ws, url, o ? o.label : `Bridge (RM-08 USB ${hello.name})`, o);
+    const closed = (why: string) => (o ? o.closed(why) : `Bridge: ${why}`);
     ws.onerror = null;
     ws.onmessage = (m) => {
       if (typeof m.data === "string") {
         const c = JSON.parse(m.data) as Control;
-        if (c.closed && !p.closing) p.onClose(`Bridge: ${c.closed}`);
+        if (c.closed && !p.closing) {
+          p.closing = true; // the close that follows is the same news
+          p.onClose(closed(c.closed));
+        }
       } else p.onReport(new Uint8Array(m.data as ArrayBuffer));
     };
     ws.onclose = (e) => {
-      if (!p.closing) p.onClose(`The bridge closed${e.reason ? `: ${e.reason}` : ""}.`);
+      if (!p.closing) p.onClose(o ? o.closed("") : `The bridge closed${e.reason ? `: ${e.reason}` : ""}.`);
     };
     return p;
   }
 
   reopen(): Promise<BridgeHidPort> {
-    return BridgeHidPort.open(this.url);
+    return BridgeHidPort.open(this.url, this.o);
   }
 
   async send(report: Uint8Array) {
-    if (this.ws.readyState !== WebSocket.OPEN) throw new Error("The bridge is closed.");
+    if (this.ws.readyState !== WebSocket.OPEN) throw new Error(`${this.o ? this.o.name : "The bridge"} is closed.`);
     this.ws.send(report);
   }
 

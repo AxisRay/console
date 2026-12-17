@@ -4,6 +4,7 @@ import { DemoTransport } from "./demo";
 import { HidTransport } from "./hidpipe";
 import { isTauri, NativeHidPort, NativeTransport } from "./native";
 import type { Transport, TransportKind, TransportProvider } from "./types";
+import { RM08_BUILD } from "../rm08build";
 import { WebBluetoothTransport, webBluetooth } from "./webbluetooth";
 import { WebSerialTransport, webSerial } from "./webserial";
 import { requestWebHid, webHid } from "./webhid";
@@ -18,7 +19,8 @@ export const provider: TransportProvider = {
     return {
       cable: why(!!webSerial(), "Web Serial", "Chrome, Edge or Firefox"),
       bluetooth: why(!!webBluetooth(), "Web Bluetooth", "Chrome or Edge"),
-      usb: why(!!webHid(), "WebHID", "Chrome or Edge"),
+      // The RM-08's USB link: only in the RM-08 tester build (rm08build.ts).
+      usb: RM08_BUILD ? why(!!webHid(), "WebHID", "Chrome or Edge") : "This Console is for the RT-950 Pro.",
       demo: true,
     };
   },
@@ -26,8 +28,9 @@ export const provider: TransportProvider = {
     if (kind === "demo") return DemoTransport.open();
     if (kind === "cable" && webSerial()) return WebSerialTransport.request();
     if (kind === "bluetooth" && webBluetooth()) return WebBluetoothTransport.request();
-    if (kind === "usb" && webHid()) return requestWebHid();
-    if (kind === "usb" && isTauri()) return HidTransport.open(await NativeHidPort.open());
+    if (kind === "usb" && !RM08_BUILD) throw new Error(String(this.available().usb));
+    if (RM08_BUILD && kind === "usb" && webHid()) return requestWebHid();
+    if (RM08_BUILD && kind === "usb" && isTauri()) return HidTransport.open(await NativeHidPort.open());
     if (isTauri()) return NativeTransport.open(kind);
     throw new Error(String(this.available()[kind]));
   },

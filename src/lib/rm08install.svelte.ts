@@ -53,6 +53,7 @@ import { HidTransport, UsbOpenError, type ReportPort } from "./transport/hidpipe
 import { FILTERS, WebHidPort, webHid } from "./transport/webhid";
 import { sleep, type Transport } from "./transport/types";
 import { FDUMP_RESULT_RE, PROMPT_RE } from "./readerLines";
+import { rm08touch } from "./rm08touch.svelte";
 import type { Release } from "./install.svelte";
 
 export type Picked = { name: string; bytes: Uint8Array };
@@ -95,6 +96,12 @@ async function inflateRaw(b: Uint8Array): Promise<Uint8Array> {
 }
 
 /** The reader's console over the USB pipe: text, or a sink while a dump has the bytes. */
+/** The radio isn't on this page's WebHID: the development bridge (`?bridge`), or a Ferrite Touch panel this tab
+ *  reached it through. The finds then never open the browser's chooser. */
+function notOnWebHid(): boolean {
+  return new URLSearchParams(location.search).has("bridge") || rm08touch.used;
+}
+
 class Console {
   text = "";
   sink: ((b: Uint8Array) => void) | null = null;
@@ -623,7 +630,7 @@ class Rm08Install {
    *  (Ferrite, the reader: kept for the job, which sends it 'U'). */
   private async findOnUsb() {
     const hid = webHid();
-    if (!hid || new URLSearchParams(location.search).has("bridge")) return;
+    if (!hid || notOnWebHid()) return;
     radio.stopRetry();
     let port: ReportPort;
     try {
@@ -647,7 +654,7 @@ class Rm08Install {
    *  when the radio is something else (Ferrite, stock, its bootloader): the job puts the image in as usual. */
   private async findRunning(want: "reader" | "restorer"): Promise<boolean> {
     // known already (Ferrite, stock, the bootloader), or the development bridge (no WebHID device of its own)
-    if (this.t || rm08Firmware() || new URLSearchParams(location.search).has("bridge")) return false;
+    if (this.t || rm08Firmware() || notOnWebHid()) return false;
     const hid = webHid();
     if (!hid) return false;
     radio.stopRetry();
@@ -732,6 +739,8 @@ class Rm08Install {
 
   /** The device again (it went with the restart), up to `ms`. */
   private async reopen(ms: number): Promise<ReportPort> {
+    // a page reload between steps with the radio on a Ferrite Touch panel: that panel again
+    if (!this.again) this.again = rm08touch.again();
     if (!this.again) {
       const hid = webHid();
       if (!hid) throw new Error("This connection can't find the radio again by itself: connect it again with USB.");
@@ -822,6 +831,7 @@ class Rm08Install {
    *  Dec 15, 2026: the reader's help garbled, then a closed device kept for every Try again). */
   async detect() {
     if (this.running || this.finding) return;
+    rm08touch.forget(); // this computer's USB now, not a panel
     const hid = webHid();
     if (!hid) return radio.connect("usb");
     this.finding = (async () => {

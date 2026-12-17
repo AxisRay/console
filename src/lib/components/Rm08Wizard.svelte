@@ -12,6 +12,7 @@
   import { radio } from "../radio.svelte";
   import { supplyCheck } from "../batteryGuard";
   import { bridgeEnabled } from "../transport/bridge";
+  import { rm08touch } from "../rm08touch.svelte";
   import { beep, flashTitle, stopTitle } from "../attention";
   import Rm08FfwPick from "./Rm08FfwPick.svelte";
   import { onDestroy } from "svelte";
@@ -83,6 +84,7 @@
     {#if !fw && !R.running && !R.holding && radio.phase === "idle"}
       <span class="connect">
         {#if avail.usb === true}<button class="btn" disabled={!!R.finding} onclick={() => R.detect()}>{R.finding ? "Looking…" : "Connect with USB"}</button>{/if}
+        <button class="btn" disabled={!!R.finding} onclick={() => (rm08touch.open = true)}>Ferrite Touch</button>
         {#if bridge}<button class="btn" onclick={() => radio.connectBridge()}>Bridge</button>{/if}
       </span>
     {/if}

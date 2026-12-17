@@ -5,9 +5,11 @@
   import { migrate } from "../migrate.svelte";
   import { rm08panel } from "../rm08panel.svelte";
   import { rm08install } from "../rm08install.svelte";
+  import { rm08touch } from "../rm08touch.svelte";
   import type { TransportKind } from "../transport";
   import { bridgeEnabled, bridgeUrl } from "../transport/bridge";
   import { DEV_TOOLS } from "../devtools";
+  import { RM08_BUILD } from "../rm08build";
   import { isTauri } from "../transport/native";
   import { olderThan } from "../version";
   import { flavourTag } from "../flavours";
@@ -26,8 +28,8 @@
   const newer = $derived(radio.phase === "connected" && radio.info && own && olderThan(radio.info.firmware, own.version) ? own.version : "");
   let pin = $state("");
   /** An RM-08 job (install, update, back to stock) holds the radio: no connection may start or stop meanwhile. */
-  const held = $derived(!!rm08install.running);
-  const heldWhy = "Console is working on the RM-08 (its install, update or Back to stock): wait until it is done";
+  const held = $derived(RM08_BUILD && !!rm08install.running);
+  const heldWhy = !RM08_BUILD ? "" : "Console is working on the RM-08 (its install, update or Back to stock): wait until it is done";
   const themeIcon = $derived(theme.mode === "auto" ? "◐" : theme.mode === "light" ? "☀" : "☾");
   const themeName = $derived(theme.mode === "auto" ? `Auto (${theme.shown})` : theme.mode === "light" ? "Light" : "Dark");
 
@@ -42,8 +44,8 @@
       return radio.notAnswering
         ? { dot: "bad", text: `${radio.label}: the radio isn't answering` }
         : { dot: "ok", text: `Connected: ${radio.label}` };
-    if (held) return { dot: "busy", text: "Console is working on the RM-08" };
-    if (radio.usbFound)
+    if (RM08_BUILD && held) return { dot: "busy", text: "Console is working on the RM-08" };
+    if (RM08_BUILD && radio.usbFound)
       return { dot: "bad", text: radio.usbFound.firmware === "stock" ? "RM-08 on its stock firmware (USB): see Firmware" : "RM-08 waiting in its bootloader, or not answering (USB): see Firmware" };
     return { dot: "off", text: "Disconnected" };
   });
@@ -52,7 +54,7 @@
     { kind: "cable", name: "Connect with cable", how: "Connect over the programming cable" },
     { kind: "bluetooth", name: "Connect with Bluetooth", how: "Connect over the radio's Bluetooth" },
     // The RM-08's USB HID: only where WebHID or the desktop app's hidapi is there.
-    ...(radio.available().usb === true ? [{ kind: "usb" as TransportKind, name: "Connect with USB", how: "Connect an RM-08 over its USB-C DATA port" }] : []),
+    ...(RM08_BUILD && radio.available().usb === true ? [{ kind: "usb" as TransportKind, name: "Connect with USB", how: "Connect an RM-08 over its USB-C DATA port" }] : []),
     ...(DEV_TOOLS ? [{ kind: "demo" as TransportKind, name: "Demo radio", how: "A simulated radio (developer builds)" }] : []),
   ];
 
@@ -109,6 +111,10 @@
           onclick={() => radio.connect(b.kind)}>{b.name}</button
         >
       {/each}
+      {#if RM08_BUILD}
+        <!-- The RM-08 through a Ferrite Touch panel, over the network (rm08touch.svelte.ts) -->
+        <button class="btn" disabled={held} title={held ? heldWhy : "Connect an RM-08 through a Ferrite Touch panel, over your network"} onclick={() => (rm08touch.open = true)}>Ferrite Touch</button>
+      {/if}
       {#if bridge}
         <button class="btn" disabled={held} title={held ? heldWhy : `Development bridge: ${bridgeUrl()} (tools/bridge.py)`} onclick={() => radio.connectBridge()}>Bridge</button>
       {/if}
@@ -122,7 +128,7 @@
     {:else}
       <button
         class="btn"
-        disabled={firmware.running || migrate.running || !!rm08panel.busy || held}
+        disabled={firmware.running || migrate.running || (RM08_BUILD && !!rm08panel.busy) || held}
         title={held ? heldWhy : firmware.running || migrate.running ? `${migrate.running ? "Finish the update" : "Firmware Update"} is using the cable: wait until it is done` : undefined}
         onclick={() => radio.disconnect()}>Disconnect</button
       >

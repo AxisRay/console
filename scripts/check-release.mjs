@@ -1,0 +1,51 @@
+// A release build carries no way into the RM-08 (src/lib/rm08build.ts): none of its pages' or wizard's texts, no RM-08
+// wasm core, no .binX, no manifest entry for one, and no public/firmware/tmp/ (a bench backup) in any build.
+//   node scripts/check-release.mjs <dir>          a release build (dist/, dist-single/ or the desktop app's)
+//   node scripts/check-release.mjs <dir> --rm08   the RM-08 tester build: all of it there (no tmp/ either)
+// `npm run check:release` builds the website release into target/release-check/ and checks it.
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+
+const [dir, flag] = process.argv.slice(2);
+if (!dir || !existsSync(dir)) {
+  console.error("usage: node scripts/check-release.mjs <dir> [--rm08]");
+  process.exit(2);
+}
+const rm08 = flag === "--rm08";
+
+const files = [];
+(function walk(d) {
+  for (const f of readdirSync(d)) {
+    const p = join(d, f);
+    if (statSync(p).isDirectory()) walk(p);
+    else files.push(p);
+  }
+})(dir);
+const rel = (p) => relative(dir, p).replaceAll("\\", "/");
+const code = files.filter((p) => /\.(js|html)$/.test(p)).map((p) => readFileSync(p, "utf8")).join("\n");
+
+// Texts only the RM-08's entry points carry: the wizard (its saved place, its power-on prompt), the radio choice,
+// the connect modal's and the bar's USB way, the picker's, the RM-08 install's saved job, and the Ferrite Touch
+// panel's way in (the bar's button, its dialog, its saved address).
+const MARKS = ["rm08-wizard", "EXIT and BAND", 'name="radio-kind"', "USB (RM-08)", "Connect with USB", "Pick the RM-08", "rm08-job", "rm08-chosen", "Ferrite Touch", "ferrite-console-touch"];
+const problems = [];
+for (const m of MARKS) if (code.includes(m) !== rm08) problems.push(rm08 ? `missing: "${m}"` : `RM-08 text in the build: "${m}"`);
+
+const rm08Files = files.filter((p) => /core-rm08|\.binx(\.minisig)?$/i.test(rel(p))).map(rel);
+if (!rm08 && rm08Files.length) problems.push(`RM-08 files in the build: ${rm08Files.join(", ")}`);
+if (rm08 && !rm08Files.some((f) => /core-rm08/.test(f)) && !code.includes("core-rm08")) problems.push("missing: the RM-08's wasm core");
+
+const tmp = files.map(rel).filter((f) => /(^|\/)firmware\/tmp\//.test(f));
+if (tmp.length || code.includes("firmware/tmp/")) problems.push(`public/firmware/tmp/ in the build: ${tmp.join(", ") || "(embedded)"}`);
+
+const manifest = join(dir, "firmware/manifest.json");
+if (existsSync(manifest)) {
+  const keys = Object.keys(JSON.parse(readFileSync(manifest, "utf8"))).filter((k) => k.startsWith("rm08"));
+  if (!rm08 && keys.length) problems.push(`the manifest lists RM-08 files: ${keys.join(", ")}`);
+}
+
+if (problems.length) {
+  console.error(`${dir}: not ${rm08 ? "an RM-08 tester" : "a release"} build:\n  ${problems.join("\n  ")}`);
+  process.exit(1);
+}
+console.log(`${dir}: ${rm08 ? "the RM-08 tester build: its entry points are there" : "no RM-08 entry points"} (${files.length} files)`);

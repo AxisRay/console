@@ -120,7 +120,8 @@ export function rm08SimExe(): string {
 
 /** A simulator behind a fake RM-08 on USB (tools/bridge.py --fake-rm08, tools/fakerm08.py) starting as `mode`;
  *  `state`: the fake's chip, stock image, icons and timing (--fake-rm08-state), its results beside it. */
-export async function startRm08Bridge(mode: "ferrite" | "stock" | "bootloader" = "ferrite", state?: string): Promise<Bridges> {
+/** `extra`: more of the bridge's arguments (`--touch CODE`: answer as a Ferrite Touch panel's relay, touch.spec). */
+export async function startRm08Bridge(mode: "ferrite" | "stock" | "bootloader" = "ferrite", state?: string, extra: string[] = []): Promise<Bridges> {
   const procs: ChildProcess[] = [];
   const stop = () => {
     for (const p of procs.reverse()) p.kill();
@@ -130,7 +131,7 @@ export async function startRm08Bridge(mode: "ferrite" | "stock" | "bootloader" =
     const sim = spawn(rm08SimExe(), ["--term-headless", "3600", "--term-tcp", String(simPort)], { stdio: ["ignore", "pipe", "pipe"] });
     procs.push(sim);
     await waitFor(sim, /nc 127\.0\.0\.1/, "the simulator");
-    const url = await bridgeOn(["--fake-rm08", `127.0.0.1:${simPort}`, "--fake-rm08-mode", mode, ...(state ? ["--fake-rm08-state", state] : [])], procs);
+    const url = await bridgeOn(["--fake-rm08", `127.0.0.1:${simPort}`, "--fake-rm08-mode", mode, ...(state ? ["--fake-rm08-state", state] : []), ...extra], procs);
     return { url, stop, ports: { term: simPort, bt: 0 } };
   } catch (e) {
     stop();

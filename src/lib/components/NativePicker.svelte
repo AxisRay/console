@@ -3,14 +3,15 @@
   // was pressed there, else its own modal, drawn at the app's top level so nothing can cover it.
   import { picker } from "../picker.svelte";
   import { radio } from "../radio.svelte";
+  import { RM08_BUILD } from "../rm08build";
 
   let { inline = false }: { inline?: boolean } = $props();
 
-  const title = $derived(picker.kind === "bluetooth" ? "Pick a radio" : picker.kind === "usb" ? "Pick the RM-08" : "Pick the cable's port");
+  const title = $derived(picker.kind === "bluetooth" ? "Pick a radio" : RM08_BUILD && picker.kind === "usb" ? "Pick the RM-08" : "Pick the cable's port");
   const empty = $derived(
     picker.kind === "bluetooth"
       ? "Looking for radios… Turn the radio's Bluetooth on. Each radio shows by its ID (all are called walkie-talkie)."
-      : picker.kind === "usb"
+      : RM08_BUILD && picker.kind === "usb"
         ? "Looking for an RM-08… Connect its USB-C DATA port and turn it on."
         : "No serial ports. Plug the cable in, then Refresh.",
   );

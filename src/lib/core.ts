@@ -6,6 +6,7 @@
 // by `useCoreFor` once HELLO, or a USB connection, names an RM-08). The functions below call whichever is in use.
 // Objects made from one (a Session, a LiveClient) keep working with it; none is ever handed to the other.
 import init, * as rt950 from "../core-wasm/core.js";
+import { RM08_BUILD } from "./rm08build.ts";
 
 type CoreModule = typeof rt950;
 let wasm: CoreModule = rt950;
@@ -157,7 +158,8 @@ let MODELS: RadioModel[] = [];
 export function loadCore(): Promise<void> {
   ready ??= init().then(() => {
     P = JSON.parse(wasm.protocol());
-    MODELS = JSON.parse(wasm.models());
+    // A release build (not the RM-08 tester build, rm08build.ts) knows no RM-08: a HELLO naming one is refused.
+    MODELS = (JSON.parse(wasm.models()) as RadioModel[]).filter((m) => RM08_BUILD || m.id !== RM08);
   });
   return ready;
 }
@@ -178,7 +180,7 @@ export const coreRadio = (): number => wasm.built_for();
 export async function useCoreFor(id: number): Promise<void> {
   await loadCore();
   let m: CoreModule = rt950;
-  if (id === RM08) {
+  if (RM08_BUILD && id === RM08) {
     rm08 ??= import("../core-wasm/core-rm08.js").then(async (mod) => {
       await mod.default();
       return mod as unknown as CoreModule;

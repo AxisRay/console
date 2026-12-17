@@ -146,29 +146,44 @@ export class NativeHidPort implements ReportPort {
   private closing = false;
   private queue: Promise<void> = Promise.resolve();
 
-  private constructor(private id: string) {}
+  private constructor(
+    private id: string,
+    private kind: "usb" | "touch" = "usb",
+    private explain: (why: string) => string = (why) => why,
+  ) {}
 
   /** The app's picker (the 2E3C:5745 devices hidapi sees), then the device opened. */
   static async open(): Promise<NativeHidPort> {
     return NativeHidPort.openId(await picker.pick("usb", sources.usb));
   }
 
-  private static async openId(id: string): Promise<NativeHidPort> {
+  /** The RM-08 through a Ferrite Touch panel (src-tauri/src/touch.rs: the shell opens the panel's relay, `url` with
+   *  its access code); the same reports. `explain` puts the shell's close reasons ("closed: ...") in words; the
+   *  shell's open errors ("refused: ...", "unreachable: ...") are the caller's (rm08touch.svelte.ts). */
+  static async openTouch(url: string, label: string, explain: (why: string) => string): Promise<NativeHidPort> {
+    const p = await NativeHidPort.openId(url, "touch", explain);
+    p.label = label;
+    return p;
+  }
+
+  private static async openId(id: string, kind: "usb" | "touch" = "usb", explain?: (why: string) => string): Promise<NativeHidPort> {
     const { invoke, Channel } = await api();
-    const p = new NativeHidPort(id);
+    const p = new NativeHidPort(id, kind, explain);
     const events = new Channel<ArrayBuffer | string>();
     events.onmessage = (m) => {
       if (typeof m === "string") {
-        if (!p.closing) p.onClose(m);
+        if (!p.closing) p.onClose(p.explain(m));
       } else p.onReport(new Uint8Array(m));
     };
-    const opened = await invoke<Opened>("transport_open", { kind: "usb", id, events });
+    const opened = await invoke<Opened>("transport_open", { kind, id, events });
     p.label = opened.label;
     return p;
   }
 
-  /** The same device path; after a restart hidapi may give it another path, so the one RM-08 listed then. */
+  /** The same device path; after a restart hidapi may give it another path, so the one RM-08 listed then. The
+   *  Touch: the same panel. */
   async reopen(): Promise<NativeHidPort> {
+    if (this.kind === "touch") return NativeHidPort.openTouch(this.id, this.label, this.explain);
     const { invoke } = await api();
     const rows = await invoke<HidRow[]>("hid_devices");
     const id = rows.some((r) => r.path === this.id) ? this.id : rows.length === 1 ? rows[0].path : null;
