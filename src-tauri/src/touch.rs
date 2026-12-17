@@ -5,8 +5,11 @@
 //! content. So the shell opens it here, natively (no Origin header: the panel lets those in, as it does scripts), and
 //! moves whole reports both ways as hid.rs does for a radio on this computer's USB.
 //!
-//! Also here: finding panels on the network (mDNS). Today the panel advertises `_http._tcp` port 80 with the instance
-//! name "RM-08 remote head" (no TXT records); a dedicated `_rm08head._tcp` may come, and any instance of it is a panel.
+//! Also here: finding panels on the network (mDNS). The panel advertises `_http._tcp` port 80 with the instance name
+//! "RM-08 remote head" (no TXT records), and `_rm08head._tcp` port 80 (any instance of it is a panel) with TXT
+//! records: `v=1`, `bridge=/bridge` (the relay's path), `token=1|0` (1: the access code is asked) and `radio=` the
+//! radio's USB product on its USB ("Ferrite", "Custm HID" the stock app, "KD32 Custm HID" the bootloader, "none");
+//! `radio=` and `token=` refresh every 5 s. The dedicated record wins over the web page's for the same host.
 //! A `.local` name the system can't resolve (Linux without nss-mdns) is resolved over mDNS too.
 //!
 //! The panel's side: rm08remote's main/web.c (`h_bridge`), main/main.c (mDNS), main/access.c (the access code).
@@ -30,6 +33,9 @@ pub const INSTANCE: &str = "RM-08 remote head";
 /// The service types browsed: the panel's web page, and the dedicated type it may advertise later.
 pub const TYPES: [&str; 2] = ["_http._tcp.local.", "_rm08head._tcp.local."];
 
+/// The relay's path when the panel doesn't say (rm08remote main/web.c).
+pub const BRIDGE_PATH: &str = "/bridge";
+
 /// One panel found on the network.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Found {
@@ -40,6 +46,61 @@ pub struct Found {
     /// Its addresses, IPv4 first.
     pub addrs: Vec<String>,
     pub port: u16,
+    /// The relay's path (`bridge=`, else [`BRIDGE_PATH`]).
+    pub path: String,
+    /// The radio on its USB as the panel reports it (`radio=`): None when it doesn't say (the `_http._tcp` record).
+    pub radio: Option<String>,
+    /// Whether it asks for its access code (`token=`): None when it doesn't say.
+    pub code: Option<bool>,
+    /// The list's line: "RM-08 remote head · Ferrite · code needed" ([`label`]).
+    pub label: String,
+}
+
+/// What the `_rm08head._tcp` record's TXT says (`get`: a key's value, None when absent).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Txt {
+    pub path: String,
+    pub radio: Option<String>,
+    pub code: Option<bool>,
+}
+
+/// Reads the TXT records: `bridge=` a path ("/..."; anything else is ignored for [`BRIDGE_PATH`]), `radio=` the
+/// USB product (trimmed, empty is not said), `token=` 1 or 0. Unknown keys and `v=` (1 today) are left alone.
+pub fn txt(get: impl Fn(&str) -> Option<String>) -> Txt {
+    let path = get("bridge")
+        .map(|p| p.trim().to_string())
+        .filter(|p| p.starts_with('/') && p.len() <= 64 && p.chars().all(|c| c.is_ascii_graphic() && !matches!(c, '?' | '#')))
+        .unwrap_or_else(|| BRIDGE_PATH.to_string());
+    let radio = get("radio").map(|r| r.trim().to_string()).filter(|r| !r.is_empty());
+    let code = match get("token").as_deref().map(str::trim) {
+        Some("1") => Some(true),
+        Some("0") => Some(false),
+        _ => None,
+    };
+    Txt { path, radio, code }
+}
+
+/// The radio on the panel's USB in Console's words (its USB product: Ferrite, the stock app, the bootloader, none).
+pub fn radio_words(product: &str) -> String {
+    match product {
+        "Ferrite" => "Ferrite".into(),
+        "Custm HID" => "stock firmware".into(),
+        "KD32 Custm HID" => "in its bootloader".into(),
+        "none" => "no radio".into(),
+        other => other.into(),
+    }
+}
+
+/// The found-panels list's line: the name, then what the panel reports ("RM-08 remote head · Ferrite · code needed").
+pub fn label(name: &str, t: &Txt) -> String {
+    let mut parts = vec![name.to_string()];
+    if let Some(r) = &t.radio {
+        parts.push(radio_words(r));
+    }
+    if t.code == Some(true) {
+        parts.push("code needed".into());
+    }
+    parts.join(" · ")
 }
 
 /// Whether a resolved service (its type and full name) is a Ferrite Touch panel: any instance of the dedicated type,
@@ -75,15 +136,22 @@ pub fn find(ms: u64) -> Result<Vec<Found>, String> {
                     let mut ips: Vec<IpAddr> = s.get_addresses().iter().map(|a| a.to_ip_addr()).collect();
                     ips.sort_by_key(|ip| (ip.is_ipv6(), *ip));
                     let host = s.get_hostname().trim_end_matches('.').to_string();
+                    let name = mdns_sd::instance_name_unescaped(s.get_fullname())
+                        .trim_end_matches('.')
+                        .trim_end_matches(ty.trim_end_matches('.'))
+                        .trim_end_matches('.')
+                        .to_string();
+                    // the web page's record has no TXT: the defaults
+                    let t = txt(|k| s.get_property_val_str(k).map(str::to_string));
                     let f = Found {
-                        name: mdns_sd::instance_name_unescaped(s.get_fullname())
-                            .trim_end_matches('.')
-                            .trim_end_matches(ty.trim_end_matches('.'))
-                            .trim_end_matches('.')
-                            .to_string(),
+                        label: label(&name, &t),
+                        name,
                         host: host.clone(),
                         addrs: ips.iter().map(|ip| ip.to_string()).collect(),
                         port: s.get_port(),
+                        path: t.path,
+                        radio: t.radio,
+                        code: t.code,
                     };
                     // the dedicated type wins over the web page's entry for the same panel
                     if ty.starts_with("_rm08head") || !found.contains_key(&host) {
@@ -333,6 +401,35 @@ mod tests {
         assert!(!is_panel("_http._tcp.local.", "RM-08 remote headless._http._tcp.local."));
         assert!(!is_panel("_http._tcp.local.", "RM-08 remote head._ipp._tcp.local."));
         assert!(!is_panel("_rm08head._tcp.local.", "._rm08head._tcp.local."));
+    }
+
+    fn txt_of(pairs: &[(&str, &str)]) -> Txt {
+        txt(|k| pairs.iter().find(|(key, _)| *key == k).map(|(_, v)| v.to_string()))
+    }
+
+    #[test]
+    fn the_panels_txt_records() {
+        let t = txt_of(&[("v", "1"), ("bridge", "/bridge"), ("token", "1"), ("radio", "Ferrite")]);
+        assert_eq!(t, Txt { path: "/bridge".into(), radio: Some("Ferrite".into()), code: Some(true) });
+        let t = txt_of(&[("bridge", "/relay/v2"), ("token", "0"), ("radio", "KD32 Custm HID")]);
+        assert_eq!(t, Txt { path: "/relay/v2".into(), radio: Some("KD32 Custm HID".into()), code: Some(false) });
+        // the web page's record (no TXT), or values Console can't use: the defaults, nothing said
+        assert_eq!(txt_of(&[]), Txt { path: BRIDGE_PATH.into(), radio: None, code: None });
+        for bad in ["bridge", "", "/a?token=1", "/a b", "http://x/bridge"] {
+            assert_eq!(txt_of(&[("bridge", bad)]).path, BRIDGE_PATH, "{bad:?}");
+        }
+        assert_eq!(txt_of(&[("token", "yes"), ("radio", "  ")]), Txt { path: BRIDGE_PATH.into(), radio: None, code: None });
+    }
+
+    #[test]
+    fn the_found_lists_line() {
+        let l = |pairs: &[(&str, &str)]| label(INSTANCE, &txt_of(pairs));
+        assert_eq!(l(&[("radio", "Ferrite"), ("token", "1")]), "RM-08 remote head · Ferrite · code needed");
+        assert_eq!(l(&[("radio", "Custm HID"), ("token", "0")]), "RM-08 remote head · stock firmware");
+        assert_eq!(l(&[("radio", "KD32 Custm HID"), ("token", "1")]), "RM-08 remote head · in its bootloader · code needed");
+        assert_eq!(l(&[("radio", "none"), ("token", "0")]), "RM-08 remote head · no radio");
+        assert_eq!(l(&[("radio", "Other HID")]), "RM-08 remote head · Other HID");
+        assert_eq!(l(&[]), "RM-08 remote head");
     }
 
     #[test]

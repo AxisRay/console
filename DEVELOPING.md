@@ -142,7 +142,9 @@ runs over it unchanged (transport kind `"usb"`).
   RM-08 wizard opens a dialog for the address (default `rm08head.local`) and access code, kept in local storage; the
   code goes only into the relay's URL, never into a message or the debug log. The desktop app opens the socket in the
   shell (`touch.rs`, tungstenite; its page is a secure origin on macOS and Linux, where ws:// is mixed content) and
-  lists the panels mDNS finds (`touch_find`, mdns-sd: `_http._tcp` named "RM-08 remote head", or `_rm08head._tcp`). A
+  lists the panels mDNS finds (`touch_find`, mdns-sd: `_http._tcp` named "RM-08 remote head", or `_rm08head._tcp`,
+  preferred for the same host, whose TXT `bridge=`, `token=` and `radio=` give the relay's path and the list's line,
+  "RM-08 remote head · Ferrite · code needed"). A
   browser has no mDNS, and only a Console on localhost may open it (the panel's Origin rule; an https page can't open
   ws:// at all): the dialog says so. Against a relay from Rust: `FERRITE_TOUCH_URL=ws://... cargo test -p
   ferrite-console-app -- --ignored touch`.

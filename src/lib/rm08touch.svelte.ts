@@ -20,7 +20,9 @@ import {
   touchBlocked,
   touchClosed,
   touchRefusal,
+  touchPath,
   touchUrl,
+  TOUCH_PATH,
   unreachable,
   type TouchAddress,
 } from "./rm08touch";
@@ -30,14 +32,21 @@ const KEY = "ferrite-console-touch";
  *  there, never through WebHID. */
 const USED = "ferrite-console-touch-used";
 
-export type FoundPanel = { name: string; host: string; addrs: string[]; port: number };
+/** A panel the desktop app found (touch.rs `Found`): from its `_rm08head._tcp` record, what it reports (the relay's
+ *  path, the radio on its USB, whether it asks for the code) and the list's line ("RM-08 remote head · Ferrite ·
+ *  code needed"); from the older `_http._tcp` one, the defaults and its name. */
+export type FoundPanel = { name: string; host: string; addrs: string[]; port: number; path: string; radio: string | null; code: boolean | null; label: string };
 
-function readSaved(): { address: string; code: string } {
+function readSaved(): { address: string; code: string; path: string } {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "{}") as { address?: unknown; code?: unknown };
-    return { address: typeof v.address === "string" && v.address ? v.address : TOUCH_DEFAULT, code: typeof v.code === "string" ? v.code : "" };
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "{}") as { address?: unknown; code?: unknown; path?: unknown };
+    return {
+      address: typeof v.address === "string" && v.address ? v.address : TOUCH_DEFAULT,
+      code: typeof v.code === "string" ? v.code : "",
+      path: touchPath(typeof v.path === "string" ? v.path : ""),
+    };
   } catch {
-    return { address: TOUCH_DEFAULT, code: "" };
+    return { address: TOUCH_DEFAULT, code: "", path: TOUCH_PATH };
   }
 }
 
@@ -46,6 +55,8 @@ class Rm08Touch {
   open = $state(false);
   address = $state(readSaved().address);
   code = $state(readSaved().code);
+  /** The relay's path: the found panel's `bridge=`, else /bridge. */
+  path = $state(readSaved().path);
   /** The desktop app's search: the panels that answered, and whether it is looking. */
   found = $state<FoundPanel[]>([]);
   looking = $state(false);
@@ -63,7 +74,7 @@ class Rm08Touch {
 
   save() {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ address: this.address.trim() || TOUCH_DEFAULT, code: this.code.trim() }));
+      localStorage.setItem(KEY, JSON.stringify({ address: this.address.trim() || TOUCH_DEFAULT, code: this.code.trim(), path: touchPath(this.path) }));
     } catch {
       /* this session only */
     }
@@ -115,22 +126,22 @@ class Rm08Touch {
   }
 
   /** The panel's relay opened (the saved address and code unless given): the RM-08's reports, as over USB. */
-  async port(address = this.address, code = this.code): Promise<ReportPort> {
+  async port(address = this.address, code = this.code, path = this.path): Promise<ReportPort> {
     const blocked = this.blocked;
     if (blocked) throw new Error(blocked);
     const a = parseAddress(address);
     if ("error" in a) throw new Error(a.error);
     const c = code.trim() || a.code;
-    const p = await openPort(a, c);
+    const p = await openPort(a, c, path);
     this.markUsed();
     return p;
   }
 }
 
-async function openPort(a: TouchAddress, code: string): Promise<ReportPort> {
+async function openPort(a: TouchAddress, code: string, path: string): Promise<ReportPort> {
   const shown = shownAddress(a);
   const label = `${TOUCH_NAME} (${shown})`;
-  const url = touchUrl(a, code);
+  const url = touchUrl(a, code, path);
   debugLog(`touch: opening ${shown}${code ? " with an access code" : ""}`);
   let p: ReportPort;
   if (isTauri()) {
@@ -148,7 +159,7 @@ async function openPort(a: TouchAddress, code: string): Promise<ReportPort> {
     }
   }
   // the same panel again, its errors in the same words (a restart's wait, a reconnect)
-  p.reopen = () => openPort(a, code);
+  p.reopen = () => openPort(a, code, path);
   return p;
 }
 

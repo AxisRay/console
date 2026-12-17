@@ -50,7 +50,7 @@ test("touch: connects through the panel with its access code typed by hand; kept
   await shot(page, info, "touch-connected");
   // kept on this computer, the code as the panel shows it; the debug log has the address, never the code
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("ferrite-console-touch") ?? "{}"));
-  expect(saved).toEqual({ address: address(b.url), code: "k7mq 29xd" });
+  expect(saved).toEqual({ address: address(b.url), code: "k7mq 29xd", path: "/bridge" }); // the relay path: a found panel's, else /bridge
   const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
   expect(log).toContain("touch: opening");
   expect(log).not.toMatch(/K7MQ|k7mq|token=/);

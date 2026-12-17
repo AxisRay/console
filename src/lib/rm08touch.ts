@@ -81,11 +81,20 @@ export function codeProblem(input: string): string {
   return "";
 }
 
-/** The relay's URL: `ws://HOST[:PORT]/bridge`, `?token=` the code when there is one. Carries the code: never shown
- *  or logged (shownAddress is). */
-export function touchUrl(a: TouchAddress, code: string): string {
+/** The relay's path when the panel doesn't say (its `_rm08head._tcp` record's `bridge=`, touch.rs). */
+export const TOUCH_PATH = "/bridge";
+
+/** A relay path as the panel announced it, or TOUCH_PATH for anything that isn't one ("/...", no query). */
+export function touchPath(p: string | null | undefined): string {
+  const v = (p ?? "").trim();
+  return /^\/[\x21-\x7e]{0,63}$/.test(v) && !/[?#]/.test(v) ? v : TOUCH_PATH;
+}
+
+/** The relay's URL: `ws://HOST[:PORT]/bridge` (or the path the panel announced), `?token=` the code when there is
+ *  one. Carries the code: never shown or logged (shownAddress is). */
+export function touchUrl(a: TouchAddress, code: string, path: string = TOUCH_PATH): string {
   const c = normaliseCode(code);
-  return `ws://${shownAddress(a)}/bridge${c ? `?token=${encodeURIComponent(c)}` : ""}`;
+  return `ws://${shownAddress(a)}${touchPath(path)}${c ? `?token=${encodeURIComponent(c)}` : ""}`;
 }
 
 /** Why this page can't reach a panel, or "": the desktop app always can; a browser page only from this computer

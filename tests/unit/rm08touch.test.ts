@@ -11,6 +11,7 @@ import {
   touchBlocked,
   touchClosed,
   touchRefusal,
+  touchPath,
   touchUrl,
   type TouchAddress,
 } from "../../src/lib/rm08touch.ts";
@@ -55,6 +56,10 @@ test("the relay's URL: /bridge, the code in ?token= only when there is one", () 
   const a: TouchAddress = { host: "rm08head.local", port: null, code: "" };
   assert.equal(touchUrl(a, ""), "ws://rm08head.local/bridge");
   assert.equal(touchUrl(a, "k7mq 29xd"), "ws://rm08head.local/bridge?token=K7MQ-29XD");
+  // the path a found panel announced (its TXT `bridge=`); anything else is /bridge
+  assert.equal(touchUrl(a, "", "/relay/v2"), "ws://rm08head.local/relay/v2");
+  assert.equal(touchUrl(a, "K7MQ29XD", "/relay"), "ws://rm08head.local/relay?token=K7MQ-29XD");
+  for (const bad of ["", "bridge", "/a?b", "/a b", "/x#y", null, undefined]) assert.equal(touchPath(bad), "/bridge", String(bad));
   assert.equal(touchUrl({ host: "fe80::1", port: 81, code: "" }, ""), "ws://[fe80::1]:81/bridge");
   assert.equal(touchUrl({ host: "10.0.0.2", port: 8080, code: "" }, "a&b"), "ws://10.0.0.2:8080/bridge?token=A%26B");
 });

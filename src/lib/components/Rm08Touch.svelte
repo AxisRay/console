@@ -5,7 +5,7 @@
   // open the panel's ws:// at all, and says so in place of the form.
   import { radio } from "../radio.svelte";
   import { rm08touch as T, type FoundPanel } from "../rm08touch.svelte";
-  import { codeProblem, parseAddress, shownAddress, TOUCH_DEFAULT } from "../rm08touch";
+  import { codeProblem, parseAddress, shownAddress, TOUCH_DEFAULT, TOUCH_PATH } from "../rm08touch";
   import { CONSOLE_DOWNLOADS } from "../updates.svelte";
 
   let address = $state(T.address);
@@ -25,10 +25,13 @@
     address = shownAddress(a);
   }
 
+  /** The panel picked from the list: its address as filled in, and the relay path it announced. */
+  let picked: { address: string; path: string } | null = null;
   function pick(p: FoundPanel) {
     // the address the panel answered from: a .local name the system may not resolve (Linux without nss-mdns)
     const v4 = p.addrs.find((x) => !x.includes(":"));
     address = shownAddress({ host: v4 ?? p.host, port: p.port === 80 ? null : p.port, code: "" });
+    picked = { address, path: p.path || TOUCH_PATH };
   }
 
   async function connect(e: SubmitEvent) {
@@ -36,7 +39,10 @@
     tidy();
     if ("error" in parseAddress(address)) return void (error = (parseAddress(address) as { error: string }).error);
     if (codeWhy) return;
-    T.address = address.trim() || TOUCH_DEFAULT;
+    const typed = address.trim() || TOUCH_DEFAULT;
+    // the picked panel's path; the saved one for the same address; else /bridge
+    T.path = picked?.address === address ? picked.path : typed === T.address ? T.path : TOUCH_PATH;
+    T.address = typed;
     T.code = code.trim();
     T.save();
     error = "";
@@ -87,7 +93,7 @@
           </div>
           {#each T.found as p (p.host)}
             <button class="pick" type="button" onclick={() => pick(p)} data-k="touch-found">
-              <span>{p.name}</span>
+              <span data-k="touch-found-label">{p.label || p.name}</span>
               <span class="sub">{p.host}{p.addrs.length ? ` · ${p.addrs[0]}` : ""}</span>
             </button>
           {:else}
