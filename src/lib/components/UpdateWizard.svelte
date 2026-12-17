@@ -16,7 +16,7 @@
   import { signatureText } from "../signature";
   import { batteryAllows, powerCheck } from "../batteryGuard";
   import { appUpdate } from "../updates.svelte";
-  import { flavourName } from "../flavours";
+  import { versionsLine } from "../flavours";
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -42,8 +42,9 @@
   const battery = $derived(powerCheck(radio.model?.supply, power, "updating"));
   const charged = $derived(batteryAllows(battery, goOn));
 
-  // UPD-37: the flavour beside the versions once either side isn't the standard one
-  const flavoured = $derived(!!firmware.radioFlavour || !!firmware.target);
+  // UPD-37: the flavour in the summary once either side isn't the standard one: named once in front when it stays
+  // ("Ferrite XL 0.9.15 → 0.9.16"), on each side for a switch
+  const versions = $derived(versionsLine(firmware.radioFlavour, firmware.target, radio.info?.firmware ?? radio.hello?.firmware ?? "?", firmware.check?.version ?? "?"));
   // Open with nothing chosen: the bundled release (of the flavour offered: the radio's, or the one picked).
   $effect(() => {
     if (!firmware.check && firmware.bundled && !firmware.running) void firmware.useBundled();
@@ -78,9 +79,10 @@
     {#if step === 1}
       {#if check}
         <div class="versions">
-          <span data-k="now">{radio.info?.firmware ?? radio.hello?.firmware ?? "?"}{flavoured ? ` ${flavourName(firmware.radioFlavour)}` : ""}</span>
+          {#if versions.lead}<span data-k="lead">{versions.lead}</span>{/if}
+          <span data-k="now">{versions.now}</span>
           <span class="arrow">→</span>
-          <span class="to" data-k="new">{check.version ?? "?"}{flavoured && firmware.target !== null ? ` ${flavourName(firmware.target)}` : ""}</span>
+          <span class="to" data-k="new">{versions.next}</span>
         </div>
         {#if firmware.switchLine}
           <p class="switch" role="status" data-k="flavour-switch"><strong>{firmware.switchLine}</strong></p>
@@ -236,6 +238,7 @@
     gap: 14px;
     align-items: baseline;
     justify-content: center;
+    flex-wrap: wrap;
     font-size: 22px;
     font-weight: 600;
   }

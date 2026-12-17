@@ -16,7 +16,8 @@
   import { olderThan } from "../version";
   import { ssb } from "../ssb.svelte";
   import { untrack } from "svelte";
-  import { flavourAbout, flavourName } from "../flavours";
+  import { flavourName } from "../flavours";
+  import FlavourGrid from "../components/FlavourGrid.svelte";
 
   let fileInput: HTMLInputElement;
   let wizard = $state(false);
@@ -47,11 +48,20 @@
   const chosen = $derived(!!firmware.fileName && firmware.fileName !== firmware.bundled?.file);
   // UPD-37: the same version in another flavour is a switch, not "Up to date"
   const current = $derived(!!mine && !!latest && bare(mine).startsWith(bare(latest)) && (firmware.target ?? firmware.radioFlavour) === firmware.radioFlavour);
-  // UPD-37: the flavour picker, when there is a choice for this radio (or none of the flavour it runs, so the owner
-  // may pick another); a file chosen by hand says its own flavour instead.
+  // UPD-37 (Alex, Dec 17, 2026): an update keeps the radio's flavour. Another is behind "Change flavour…" (the same
+  // cards as Install), offered when there is a choice for this radio or none of the flavour it runs; it stays open
+  // while another flavour is picked. A file chosen by hand says its own flavour instead.
   const flavours = $derived(firmware.flavours);
   const missing = $derived(!!radio.hello && firmware.flavour === null && flavours.length > 0);
-  const showFlavours = $derived(!chosen && (flavours.length > 1 || missing));
+  const canChange = $derived(!chosen && (flavours.length > 1 || missing));
+  let changing = $state(false);
+  const showFlavours = $derived(canChange && (changing || (firmware.flavour !== null && firmware.flavour !== firmware.radioFlavour)));
+  // Back to the radio's own flavour (when there is a release of it) and the cards put away.
+  const keepable = $derived(flavours.includes(firmware.radioFlavour));
+  function keep() {
+    if (keepable) firmware.setFlavour(firmware.radioFlavour);
+    changing = false;
+  }
   // Another radio connected, or another flavour picked: a release loaded for the old one is put away.
   $effect(() => {
     void firmware.flavour;
@@ -103,22 +113,24 @@
       <dt>Your radio</dt>
       <dd data-k="now">{connected ? mine || "?" : "not connected"}{connected && firmware.radioFlavour ? ` (${flavourName(firmware.radioFlavour)})` : ""}</dd>
       <dt>{chosen && firmware.check ? "Chosen file" : "Latest"}</dt>
-      <dd data-k="latest">{latest || (missing ? "none of this flavour in this copy of Console" : "none in this copy of Console: choose a file under Advanced")}{!chosen && firmware.bundled?.url ? " (downloaded from ferritefw.dev)" : ""}{chosen && firmware.ffwSummary ? ` (${flavourName(firmware.ffwSummary.ui ?? "")})` : ""}</dd>
-      {#if showFlavours}
-        <dt><label for="flavour">Flavour</label></dt>
-        <dd>
-          <select id="flavour" data-k="flavour" disabled={firmware.running} value={firmware.flavour ?? "-"} onchange={(e) => firmware.setFlavour((e.currentTarget as HTMLSelectElement).value)}>
-            {#if firmware.flavour === null}<option value="-" disabled>Choose a flavour</option>{/if}
-            {#each flavours as f (f)}
-              <option value={f}>{flavourName(f)}{connected && f === firmware.radioFlavour ? " (on your radio)" : ""}</option>
-            {/each}
-          </select>
-          {#if firmware.flavour !== null && flavourAbout(firmware.flavour)}<span class="sub" data-k="flavour-about">{flavourAbout(firmware.flavour)}</span>{/if}
-        </dd>
-      {/if}
+      <dd data-k="latest">{latest || (missing ? "none of this flavour in this copy of Console" : "none in this copy of Console: choose a file under Advanced")}{!chosen && latest && firmware.flavour ? ` (${flavourName(firmware.flavour)})` : ""}{!chosen && firmware.bundled?.url ? " (downloaded from ferritefw.dev)" : ""}{chosen && firmware.ffwSummary ? ` (${flavourName(firmware.ffwSummary.ui ?? "")})` : ""}</dd>
     </dl>
     {#if missing}
-      <p class="sub" data-k="flavour-missing">This copy of Console has no {flavourName(firmware.radioFlavour)} release. Choose a flavour above to switch the radio, or a file under Advanced.</p>
+      <p class="sub" data-k="flavour-missing">This copy of Console has no {flavourName(firmware.radioFlavour)} release, so there is nothing to update it with. To put another flavour on the radio, use Change flavour; or choose a file under Advanced.</p>
+    {/if}
+    {#if showFlavours}
+      <h2 class="pick">Change flavour</h2>
+      <p class="sub">The same Ferrite, drawn another way. Your channels and settings stay.</p>
+      <FlavourGrid flavours={flavours} value={firmware.flavour} mine={connected ? firmware.radioFlavour : null} disabled={firmware.running} onpick={(f) => firmware.setFlavour(f)} />
+      {#if keepable || firmware.flavour === null}
+      <div class="row">
+        <button class="btn quiet" data-k="flavour-keep" disabled={firmware.running} onclick={keep}>{keepable && firmware.flavour !== firmware.radioFlavour ? `Keep ${flavourName(firmware.radioFlavour)}` : "Done"}</button>
+      </div>
+      {/if}
+    {:else if canChange}
+      <div class="row">
+        <button class="btn quiet" data-k="flavour-change" disabled={firmware.running} onclick={() => (changing = true)}>Change flavour…</button>
+      </div>
     {/if}
     {#if firmware.switchLine}
       <p class="note" role="status" data-k="flavour-switch">{firmware.switchLine}</p>
@@ -267,6 +279,10 @@
   li {
     margin: 2px 0;
   }
+  .pick {
+    margin: 16px 0 0;
+    font-size: 16px;
+  }
   .row {
     display: flex;
     gap: 8px;
@@ -295,9 +311,6 @@
   }
   dd {
     margin: 0;
-  }
-  dd select {
-    margin-right: 8px;
   }
   .mono {
     font-family: var(--mono, monospace);

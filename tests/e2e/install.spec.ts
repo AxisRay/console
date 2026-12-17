@@ -297,6 +297,43 @@ test("install: no bundled release and the feed offline: said, a file still works
   await expect(page.getByText("couldn't get the Ferrite release from ferritefw.dev").first()).toBeAttached();
 });
 
+test("install: UPD-37 the flavours as cards with their pictures, Standard chosen; picking another chooses it", async ({ page }) => {
+  await page.route("**/firmware/**", (route: Route) => {
+    const name = route.request().url().split("/firmware/")[1].split("?")[0];
+    if (name === "manifest.json")
+      return route.fulfill({
+        json: {
+          ferrite: { version: "v9.8.7", file: "ferrite-test.btf", sha256: sha(ferriteBtf), models: ["rt950", "rm08"] },
+          flavours: { xl: { version: "v9.8.7", file: "xl-test.btf", sha256: sha(ferriteBtf), models: ["rt950"] } },
+          reader: { version: "reader", file: "reader-test.btf", sha256: sha(readerBtf) },
+        },
+      });
+    const b = ({ "ferrite-test.btf": ferriteBtf, "xl-test.btf": ferriteBtf, "reader-test.btf": readerBtf } as Record<string, Buffer>)[name];
+    return b ? route.fulfill({ body: b, contentType: "application/octet-stream" }) : route.fulfill({ status: 404 });
+  });
+  await page.route("https://ferritefw.dev/releases/**", (route: Route) => route.abort());
+  await page.goto(`/?bridge=${encodeURIComponent(process.env.FERRITE_E2E_BRIDGE!)}#/install`);
+  await page.getByRole("button", { name: "Look around without a radio" }).click();
+  const cards = page.locator('[data-k="flavour-card"]');
+  await expect(cards.locator('[data-k="flavour-name"]')).toHaveText(["Standard", "Ferrite XL"]);
+  await expect(cards.nth(1).locator('[data-k="flavour-text"]')).toContainText("16 px");
+  // each card's two pictures load (the home screen and a settings menu, 240x320)
+  for (const img of await cards.locator("img").all()) {
+    await img.scrollIntoViewIfNeeded();
+    await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBe(240);
+  }
+  await expect(cards.nth(0).locator("input")).toBeChecked();
+  await expect(page.getByRole("button", { name: "Start install (Standard)…" })).toBeVisible();
+  await cards.nth(1).click();
+  await expect(cards.nth(1).locator("input")).toBeChecked();
+  await expect(cards.nth(1)).toContainText("Chosen");
+  await expect(page.getByRole("button", { name: "Start install (Ferrite XL)…" })).toBeVisible();
+  // one column on a narrow window
+  await page.setViewportSize({ width: 400, height: 900 });
+  const [a, b] = [await cards.nth(0).boundingBox(), await cards.nth(1).boundingBox()];
+  expect(b!.y).toBeGreaterThan(a!.y + a!.height - 1);
+});
+
 test("install: a refused reader says why on Back up before it is pressed (console#102)", async ({ page }) => {
   const flashPath = join(dir(), "flash.bin");
   writeFileSync(flashPath, chip());

@@ -7,12 +7,15 @@ import {
   feedReleases,
   flavourName,
   flavourProblem,
+  flavourText,
+  FLAVOURS,
   flavoursFor,
   isFlavourSlug,
   manifestReleases,
   mergeReleases,
   releaseFor,
   switchLine,
+  versionsLine,
 } from "../../src/lib/flavours.ts";
 import type { Feed } from "../../src/lib/feed.ts";
 
@@ -110,4 +113,23 @@ test("UPD-37: the flavour's mark beside the version", () => {
   assert.equal(flavourTag(""), "");
   assert.equal(flavourTag("xl"), "XL");
   assert.equal(flavourTag("big"), "BIG", "an unknown slug in capitals");
+});
+
+test("flavours: each known flavour has its card text; an unknown one falls back to nothing", () => {
+  for (const [slug, f] of Object.entries(FLAVOURS)) {
+    assert.ok(f.text.length > f.about.length, `${slug || "standard"}: a longer text than its line`);
+    assert.equal(flavourText(slug), f.text);
+  }
+  assert.match(flavourText("xl"), /16 px/);
+  assert.equal(flavourText("zz"), "");
+});
+
+test("flavours: the update's summary names a kept flavour once in front, each side's on a switch", () => {
+  assert.deepEqual(versionsLine("xl", "xl", "0.9.15", "0.9.16"), { lead: "Ferrite XL", now: "0.9.15", next: "0.9.16" });
+  assert.deepEqual(versionsLine("", "", "0.9.15", "0.9.16"), { lead: "", now: "0.9.15", next: "0.9.16" });
+  assert.deepEqual(versionsLine("", "xl", "0.9.15", "0.9.16"), { lead: "", now: "0.9.15 Standard", next: "0.9.16 Ferrite XL" });
+  assert.deepEqual(versionsLine("xl", "", "0.9.15", "0.9.16"), { lead: "", now: "0.9.15 Ferrite XL", next: "0.9.16 Standard" });
+  // the file's flavour not known yet (a bare .btf being read): the radio's side alone
+  assert.deepEqual(versionsLine("xl", null, "0.9.15", "0.9.16"), { lead: "", now: "0.9.15 Ferrite XL", next: "0.9.16" });
+  assert.deepEqual(versionsLine("", null, "0.9.15", "0.9.16"), { lead: "", now: "0.9.15", next: "0.9.16" });
 });

@@ -12,7 +12,8 @@
   import { devOpts } from "../devopts.svelte";
   import { signatureText } from "../signature";
   import InstallWizard from "../components/InstallWizard.svelte";
-  import { flavourAbout, flavourName } from "../flavours";
+  import { flavourName } from "../flavours";
+  import FlavourGrid from "../components/FlavourGrid.svelte";
 
   let { focus = false }: { focus?: boolean } = $props();
   void I.load();
@@ -53,19 +54,15 @@
     <h1>Install Ferrite</h1>
     <p>For the Radtel RT-950 Pro, and radios built on the same hardware.</p>
     <p>Takes a radio still on its stock firmware to Ferrite over the programming cable: Console backs up the whole radio first, and nothing is written until you have saved that backup.</p>
-    <div class="row">
-      <button class="btn primary" onclick={() => (wizard = true)}>{started && I.installStep !== "done" ? "Continue install…" : "Start install…"}</button>
-    </div>
     {#if I.flavours.length > 1}
-      <!-- UPD-37: the flavour to install, Standard unless picked; listed only when there is a choice -->
-      <div class="row flavour">
-        <label for="install-flavour">Flavour</label>
-        <select id="install-flavour" data-k="flavour" disabled={I.running || I.installStep === "running"} value={I.flavour} onchange={(e) => I.setFlavour((e.currentTarget as HTMLSelectElement).value)}>
-          {#each I.flavours as f (f)}<option value={f}>{flavourName(f)}</option>{/each}
-        </select>
-        {#if flavourAbout(I.flavour)}<span class="sub" data-k="flavour-about">{flavourAbout(I.flavour)}</span>{/if}
-      </div>
+      <!-- UPD-37: the flavour to install, Standard unless picked; shown only when there is a choice -->
+      <h2 class="pick">Choose a flavour</h2>
+      <p class="sub">The same Ferrite, drawn another way. You can change it later on the Update tab.</p>
+      <FlavourGrid flavours={I.flavours} value={I.flavour} disabled={I.running || I.installStep === "running"} onpick={(f) => I.setFlavour(f)} />
     {/if}
+    <div class="row">
+      <button class="btn primary" onclick={() => (wizard = true)}>{started && I.installStep !== "done" ? "Continue install…" : I.flavours.length > 1 ? `Start install (${flavourName(I.flavour)})…` : "Start install…"}</button>
+    </div>
     <p class="sub">Already on Ferrite? Use the <a href="#/firmware">Update</a> tab. To take Ferrite off a radio, see <a href="#/restore">Back to stock</a>.</p>
   </section>
 
@@ -135,8 +132,9 @@
   .warn {
     color: var(--amber);
   }
-  .flavour {
-    margin-top: 0;
+  .pick {
+    margin: 16px 0 0;
+    font-size: 16px;
   }
   .advanced summary {
     cursor: pointer;

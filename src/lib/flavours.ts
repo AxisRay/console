@@ -10,6 +10,8 @@ export type FlavourInfo = {
   name: string;
   /** One line under the name. */
   about: string;
+  /** UPD-37: a few sentences on its card beside its pictures (Install, Change flavour): who it is for, what changes. */
+  text: string;
   /** The radios it is built for (model slugs, core/src/model.rs), when a release file doesn't say. */
   models: string[];
   /** Beside the version at the top ("0.9.15 XL"); none for the standard flavour. */
@@ -25,9 +27,22 @@ export type FlavourInfo = {
 
 /** The flavours Console knows, by slug, in the order a picker lists them. */
 export const FLAVOURS: Record<string, FlavourInfo> = {
-  "": { name: "Standard", about: "Ferrite as it comes", models: ["rt950", "rm08"], inText: "standard Ferrite" },
+  "": {
+    name: "Standard",
+    about: "Ferrite as it comes",
+    text: "Ferrite as it comes, for most owners. Its smaller text fits the most on each screen: more rows in a menu, more on each home card, a setting's help in a line or two. Your channels and settings are the same in every flavour.",
+    models: ["rt950", "rm08"],
+    inText: "standard Ferrite",
+  },
   // ferrite-ui fonts.rs `ui-rt950xl`: BODY UI_16, BODY_B UI_16B, TITLE UI_20B, MENU UI_18B; SBAR_H 23, HINT_H 24
-  xl: { name: "Ferrite XL", tag: "XL", about: "Larger 16 px text, for easier reading", models: ["rt950"], screen: { fonts: [16, 16, 20, 18], bar: 23, hints: 24 } },
+  xl: {
+    name: "Ferrite XL",
+    tag: "XL",
+    about: "Larger 16 px text, for easier reading",
+    text: "For eyes that find the standard text small. The text is larger (16 px, titles 20 px), so a menu shows six or seven rows and scrolls, a setting's help takes up to five lines, and a few short labels are left off where they don't fit. Your channels, settings and keys are the same as standard Ferrite.",
+    models: ["rt950"],
+    screen: { fonts: [16, 16, 20, 18], bar: 23, hints: 24 },
+  },
 };
 
 /** UPD-37: a flavour's slug (as ffw.py and core/src/ffw.rs check it); "" (standard) is never one. */
@@ -35,6 +50,17 @@ export const isFlavourSlug = (s: unknown): s is string => typeof s === "string" 
 
 export const flavourName = (slug: string): string => FLAVOURS[slug]?.name ?? slug;
 export const flavourAbout = (slug: string): string => FLAVOURS[slug]?.about ?? "";
+/** UPD-37: a flavour's card text: its longer text, else its line, else nothing (a flavour Console doesn't know). */
+export const flavourText = (slug: string): string => FLAVOURS[slug]?.text || flavourAbout(slug);
+
+/** UPD-37: the update's summary, radio's version to the new one (`to` null: the file's flavour not known yet). The
+ *  same flavour on both sides is named once in front (`lead`, "Ferrite XL", 0.9.15 -> 0.9.16), none for the standard
+ *  one; a switch names each side's ("0.9.15 Standard" -> "0.9.16 Ferrite XL"). */
+export function versionsLine(from: string, to: string | null, now: string, next: string): { lead: string; now: string; next: string } {
+  if (to === null) return { lead: "", now: from ? `${now} ${flavourName(from)}` : now, next };
+  if (to === from) return { lead: from ? flavourName(from) : "", now, next };
+  return { lead: "", now: `${now} ${flavourName(from)}`, next: `${next} ${flavourName(to)}` };
+}
 
 /** A release Console can offer: bundled (public/firmware/manifest.json) or from the update feed (`url`). `models`:
  *  the radios its file has entries for, when known. */
@@ -138,8 +164,6 @@ export function releaseFor(releases: Releases, model: string, flavour: string): 
   return flavoursFor(releases, model).includes(flavour) ? releases[flavour] : null;
 }
 
-/** UPD-37: the line shown before anything is written when an update would change the radio's flavour (`from`, what
- *  HELLO says it runs) to the file's (`to`); "" when it stays. */
 /** UPD-37: the flavour's mark beside the radio's version at the top ("XL"): its table tag, an unknown slug in capitals,
  *  nothing for the standard flavour. */
 export function flavourTag(slug: string): string {
@@ -147,6 +171,8 @@ export function flavourTag(slug: string): string {
   return FLAVOURS[slug]?.tag ?? slug.toUpperCase();
 }
 
+/** UPD-37: the line shown before anything is written when an update would change the radio's flavour (`from`, what
+ *  HELLO says it runs) to the file's (`to`); "" when it stays. */
 export function switchLine(from: string, to: string): string {
   if (from === to) return "";
   return `This switches your radio to ${FLAVOURS[to]?.inText ?? flavourName(to)}. Your channels and settings stay.`;
