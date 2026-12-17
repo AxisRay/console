@@ -47,7 +47,9 @@
   const mine = $derived(radio.info?.firmware ?? radio.hello?.firmware ?? "");
   const latest = $derived(firmware.check?.version ?? firmware.bundled?.version ?? "");
   // A file chosen here (not the bundled release): Advanced stays open to show its checks.
-  const chosen = $derived(!!firmware.fileName && firmware.fileName !== firmware.bundled?.file);
+  // a file chosen by hand (Advanced), not a release Update offers: a flavour's release (ferrite-xl-tx.ffw) isn't one, so
+  // picking Ferrite XL keeps the flavour cards and their way back to Standard (Alex, Dec 17, 2026)
+  const chosen = $derived(firmware.byHand && !!firmware.fileName);
   // UPD-37: the same version in another flavour is a switch, not "Up to date"
   const current = $derived(!!mine && !!latest && bare(mine).startsWith(bare(latest)) && (firmware.target ?? firmware.radioFlavour) === firmware.radioFlavour);
   // UPD-37 (Alex, Dec 17, 2026): an update keeps the radio's flavour. Another is behind "Change flavour…" (the same
@@ -108,7 +110,7 @@
 <!-- the page's own steps: once a radio is picked (or connected), and not a locked one; always while its job has
      started (the pick never hides a running backup, its save, an install or an update) -->
 {#if radioPick.ready || wizard || firmware.running}
-{#if RM08_BUILD && (radio.shownModel?.update === "binx" || (!radio.shownModel && (rm08install.holds || rm08install.chosen)))}
+{#if RM08_BUILD && (radio.shownModel?.update === "binx" || (!radio.shownModel && !radio.cableSession && (rm08install.holds || rm08install.chosen)))}
 <Rm08Firmware />
 {:else}
 {#if wizard}<UpdateWizard onclose={() => (wizard = false)} />{/if}

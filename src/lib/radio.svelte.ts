@@ -165,6 +165,12 @@ class Radio {
   }
 
   /** The radio whose pages Console shows: the one connected, else an RM-08 found over USB without the link. */
+  /** A session over the programming cable or Bluetooth (being opened, or open): only the RT-950 Pro speaks there,
+   *  never the RM-08 (USB only), so the pages show the RT-950 Pro's steps whatever was picked. */
+  get cableSession(): boolean {
+    return this.phase !== "idle" && (this.kind === "cable" || this.kind === "bluetooth");
+  }
+
   get shownModel(): RadioModel | null {
     return this.model ?? (this.usbFound || (this.usbRestarting && this.retrying) ? modelById(RM08) : null);
   }

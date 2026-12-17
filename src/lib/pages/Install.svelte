@@ -44,7 +44,7 @@
 <!-- the page's own steps: once a radio is picked (or connected), and not a locked one; always while its job has
      started (the pick never hides a running backup, its save, an install or an update) -->
 {#if radioPick.ready || wizard || started || I.running}
-{#if RM08_BUILD && (rm08Radio.shownModel?.id === RM08 || (!rm08Radio.shownModel && (rm08install.holds || rm08install.chosen)))}
+{#if RM08_BUILD && (rm08Radio.shownModel?.id === RM08 || (!rm08Radio.shownModel && !rm08Radio.cableSession && (rm08install.holds || rm08install.chosen)))}
 <Rm08Start kind="install" />
 {:else}
 <NotOnThisRadio
