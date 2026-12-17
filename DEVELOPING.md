@@ -148,8 +148,11 @@ runs over it unchanged (transport kind `"usb"`).
   browser has no mDNS, and only a Console on localhost may open it (the panel's Origin rule; an https page can't open
   ws:// at all): the dialog says so. Against a relay from Rust: `FERRITE_TOUCH_URL=ws://... cargo test -p
   ferrite-console-app -- --ignored touch`.
-- The radio pick (step one on the welcome, Install, Update and Back to stock; `src/lib/radios.ts`,
-  `components/RadioGrid.svelte`, `RadioPick.svelte`): each radio as a card with Console's drawing of it, its real
+- The radio pick (`src/lib/radios.ts`, `radiopick.svelte.ts`, `components/RadioGrid.svelte`, `RadioPick.svelte`):
+  picked once, on the welcome or the first page that asks, kept in local storage (`ferrite-console-radio`); a
+  connected radio wins and becomes the kept pick; Install, Update and Back to stock open on its header ("Other
+  radio" brings the cards back), and never show the pick while their job runs. The e2e config keeps the RT-950 Pro
+  (`storageState`); `noPick` (helpers.ts) starts without one. Each radio is a card with Console's drawing of it, its real
   home screen inside (`src/assets/radios/*.svg`, made by `node scripts/radio-pictures.mjs [ferrite checkout]` from
   `sim/golden`). A release build shows the RM-08 locked, "Coming soon" (`src/lib/comingsoon.ts`), and a radio that
   answers as one gets only "RM-08 support is coming soon in Console."; `npm run check:release` wants exactly those

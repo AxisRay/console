@@ -1,7 +1,7 @@
 // Console's own frame: the welcome (ConnectModal), the sections with tabs (APRS, Firmware) and their old addresses,
 // and Live View's side panel (shown on a wide window only, hidden by its Panel switch).
 import { type Page } from "@playwright/test";
-import { closeWelcome, connect, disconnect, expect, openConsole, test } from "./helpers";
+import { closeWelcome, connect, disconnect, expect, noPick, openConsole, test } from "./helpers";
 
 test.afterEach(async ({ page }) => disconnect(page));
 
@@ -11,6 +11,7 @@ const pick = (page: Page, slug: string) => welcome(page).locator(`[data-k="radio
 const visit = (page: Page, bridge: string, section = "live") => page.goto(`/?bridge=${encodeURIComponent(bridge)}#/${section}`);
 
 test("welcome: opens on a visit with the radios first, then Cable and Bluetooth; Look around and Esc close it", async ({ page, bridge }) => {
+  await noPick(page);
   await visit(page, bridge);
   await expect(welcome(page)).toBeVisible();
   // step one: the radios (the RM-08's card in this, the developer-tools build, can be picked); no ways yet
@@ -34,8 +35,7 @@ test("welcome: a browser without Web Serial or Web Bluetooth says why, as text",
   await page.addInitScript(() => {
     for (const k of ["serial", "bluetooth"]) Object.defineProperty(Navigator.prototype, k, { get: () => undefined, configurable: true });
   });
-  await visit(page, bridge);
-  await pick(page, "rt950");
+  await visit(page, bridge); // the RT-950 Pro picked before: straight to its ways
   const cable = welcome(page).getByRole("button", { name: /^Cable/ });
   const bt = welcome(page).getByRole("button", { name: /^Bluetooth/ });
   await expect(cable).toBeDisabled();
@@ -59,6 +59,48 @@ test("welcome: connecting closes it (from the bar, and a connect started while i
   void page.evaluate(() => (window as any).ferrite.radio.connectBridge());
   await expect(welcome(page)).toBeHidden();
   await expect(page.getByRole("status")).toContainText("Connected: Bridge", { timeout: 20_000 });
+});
+
+test("radio: picked once (the welcome, or the first page that asks), kept; Other radio brings the pick back", async ({ page, bridge }) => {
+  await noPick(page);
+  const header = page.locator('[data-k="radio-header"]');
+  const cards = page.locator('[data-k="radio-pick"] [data-k="radio-card"]');
+  // a link straight to Install, nothing picked: the cards once, no steps yet
+  await visit(page, bridge, "install");
+  await closeWelcome(page);
+  await expect(cards).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /Start install/ })).toHaveCount(0);
+  await page.locator('[data-k="radio-pick"] [data-k="radio-card"][data-slug="rt950"]').click();
+  await expect(header).toHaveAttribute("data-slug", "rt950");
+  await expect(header).toContainText("RT-950 Pro");
+  await expect(cards).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Start install/ })).toBeVisible();
+  // Update and Back to stock: the same radio, no pick again; kept over a reload, and the welcome opens at its ways
+  for (const tab of ["firmware", "restore"]) {
+    await page.evaluate((t) => (location.hash = `#/${t}`), tab);
+    await expect(header).toHaveAttribute("data-slug", "rt950");
+    await expect(cards).toHaveCount(0);
+  }
+  await page.reload();
+  await expect(welcome(page).locator('[data-k="radio-chosen"]')).toContainText("RT-950 Pro");
+  await closeWelcome(page);
+  await expect(header).toHaveAttribute("data-slug", "rt950");
+  // someone with both: Other radio, the RM-08 (this, the developer-tools build, has its steps), for every page
+  await header.getByRole("button", { name: "Other radio" }).click();
+  await expect(page.getByRole("button", { name: "Keep RT-950 Pro" })).toBeVisible();
+  await page.locator('[data-k="radio-pick"] [data-k="radio-card"][data-slug="rm08"]').click();
+  await expect(header).toHaveAttribute("data-slug", "rm08");
+  await page.evaluate(() => (location.hash = "#/install"));
+  await expect(header).toHaveAttribute("data-slug", "rm08");
+  await expect(page.getByRole("heading", { name: "Install Ferrite on the RM-08" })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("ferrite-console-radio"))).toBe("rm08");
+  // a connected radio wins (the simulator's RT-950 Pro), and becomes the kept pick; no Other radio beside Connected
+  await connect(page);
+  await expect(header).toHaveAttribute("data-slug", "rt950");
+  await expect(header).toContainText("Connected");
+  await expect(header.getByRole("button", { name: "Other radio" })).toHaveCount(0);
+  await expect(cards).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("ferrite-console-radio"))).toBe("rt950");
 });
 
 test("tabs: APRS and Firmware switch pages, and old addresses land on their tab", async ({ page }) => {

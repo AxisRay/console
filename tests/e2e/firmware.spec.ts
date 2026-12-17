@@ -217,7 +217,7 @@ test("firmware: UPD-37 flavours: Update keeps the radio's flavour, another behin
   await expect(cards.locator('[data-k="flavour-name"]')).toHaveText(["Standard", "Ferrite XL"]);
   await expect(cards.nth(0)).toContainText("On your radio");
   await expect(cards.nth(0).locator("input")).toBeChecked();
-  await expect(cards.nth(1).locator("img")).toHaveCount(2);
+  await expect(cards.nth(1).locator("img")).toHaveCount(3); // the radio, its home screen, a settings menu (as Install's)
   await cards.nth(1).click();
   await expect(page.locator('[data-k="flavour-switch"]')).toHaveText("This switches your radio to Ferrite XL. Your channels and settings stay.");
   await expect(page.locator('[data-k="latest"]')).toHaveText("v9.8.7 (Ferrite XL)");

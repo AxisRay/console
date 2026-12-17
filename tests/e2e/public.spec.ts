@@ -2,7 +2,7 @@
 // (`npm run e2e:public`: VITE_DEV_TOOLS=1 VITE_RM08=0 into target/e2e-public/, FERRITE_E2E_PUBLIC=1); the RM-08
 // tester build's own specs cover the RM-08's ways. Screenshots: test-results/shots/sim-public-*.png.
 import type { Page } from "@playwright/test";
-import { closeWelcome, disconnect, expect, noSaveDialog, onRadio, shot, test } from "./helpers";
+import { closeWelcome, disconnect, expect, noPick, noSaveDialog, onRadio, shot, test } from "./helpers";
 import { startRm08Bridge, type Bridges } from "./procs";
 
 test.skip(!process.env.FERRITE_E2E_PUBLIC, "a release build's RM-08: npm run e2e:public");
@@ -27,6 +27,7 @@ async function noRm08Ways(page: Page) {
 
 test("public: the welcome shows the RM-08 locked, coming soon; the RT-950 Pro leads on", async ({ page }, info) => {
   await noSaveDialog(page);
+  await noPick(page);
   await page.goto("/#/live");
   const rm08 = welcome(page).locator('[data-k="radio-card"][data-slug="rm08"]');
   await expect(rm08).toContainText("Coming soon");
@@ -43,20 +44,38 @@ test("public: the welcome shows the RM-08 locked, coming soon; the RT-950 Pro le
   await noRm08Ways(page);
 });
 
-test("public: Install and Update show the RM-08 locked; the RT-950 Pro's own steps under it", async ({ page }, info) => {
+test("public: the pick on a page shows the RM-08 locked; once the RT-950 Pro is picked, its steps", async ({ page }, info) => {
   await noSaveDialog(page);
+  await noPick(page);
+  await page.goto("/#/install");
+  await closeWelcome(page);
+  await expect(card(page, "rm08")).toContainText(SOON_LINE);
+  await expect(card(page, "rm08").getByRole("radio")).toBeDisabled();
+  await card(page, "rm08").click({ force: true });
+  await expect(page.getByRole("button", { name: /Start install/ })).toHaveCount(0); // still the pick
+  await card(page, "rt950").click();
+  await expect(page.locator('[data-k="radio-header"]')).toHaveAttribute("data-slug", "rt950");
+  await expect(page.getByRole("button", { name: /Start install/ })).toBeVisible();
+  await noRm08Ways(page);
+  await shot(page, info, "public-install");
+});
+
+test("public: an RM-08 kept from the tester build shows its coming-soon line, no RM-08 steps", async ({ page }) => {
+  await noSaveDialog(page);
+  await page.addInitScript(() => localStorage.setItem("ferrite-console-radio", "rm08"));
   for (const tab of ["install", "firmware", "restore"]) {
     await page.goto(`/#/${tab}`);
     await closeWelcome(page);
-    await expect(card(page, "rm08")).toContainText(SOON_LINE);
-    await expect(card(page, "rm08").getByRole("radio")).toBeDisabled();
-    await expect(card(page, "rt950").getByRole("radio")).toBeChecked();
+    const header = page.locator('[data-k="radio-header"]');
+    await expect(header).toHaveAttribute("data-slug", "rm08");
+    await expect(header.locator('[data-k="radio-soon"]')).toHaveText(SOON_LINE);
+    await expect(page.locator("h1")).toHaveCount(0); // no page steps, the RT-950 Pro's or any
     await noRm08Ways(page);
-    if (tab === "install") {
-      await expect(page.getByRole("button", { name: /Start install/ })).toBeVisible();
-      await shot(page, info, "public-install");
-    }
   }
+  // Other radio: the RT-950 Pro's steps
+  await page.locator('[data-k="radio-header"]').getByRole("button", { name: "Other radio" }).click();
+  await card(page, "rt950").click();
+  await expect(page.locator("h1")).toHaveCount(1);
 });
 
 test("public: a radio that answers as an RM-08 gets only the coming-soon line", async ({ page }, info) => {

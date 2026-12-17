@@ -75,6 +75,17 @@ export async function openConsole(page: Page, section = "live", bridge?: string)
   await closeWelcome(page);
 }
 
+/** No radio picked yet on this computer (radiopick.svelte.ts; the config keeps the RT-950 Pro for every other test).
+ *  Before the first page load; the pick made in the test then holds for its reloads. */
+export async function noPick(page: Page) {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("e2e-no-pick")) {
+      localStorage.removeItem("ferrite-console-radio");
+      sessionStorage.setItem("e2e-no-pick", "1");
+    }
+  });
+}
+
 /** The welcome (ConnectModal) opens on every visit: closed as a visitor would, to reach the page underneath. */
 export async function closeWelcome(page: Page) {
   const skip = page.getByRole("button", { name: "Look around without a radio" });

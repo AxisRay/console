@@ -6,7 +6,7 @@
 //
 // The radio is an RM-08 because the connection is its USB (CONSOLE-RM08.md 2): a Ferrite whose HELLO has no model
 // byte yet (before the link's change) is still taken as one. Screenshots: test-results/shots/sim-usb-*.png.
-import { closeWelcome, disconnect, expect, noSaveDialog, screenId, shot, test } from "./helpers";
+import { closeWelcome, disconnect, expect, noPick, noSaveDialog, screenId, shot, test } from "./helpers";
 import { startRm08Bridge, type Bridges } from "./procs";
 import { onRadio } from "./helpers";
 import type { Page } from "@playwright/test";
@@ -92,6 +92,7 @@ test("usb: an RM-08 over USB: connects, is an RM-08, shows its landscape screen 
 
 test("usb: the connect choices: the RM-08's USB where WebHID is", async ({ page }, info) => {
   await noSaveDialog(page);
+  await noPick(page);
   await page.goto("/#/live");
   const dialog = page.getByRole("dialog");
   await dialog.locator('[data-k="radio-card"][data-slug="rm08"]').click(); // step one: the radio

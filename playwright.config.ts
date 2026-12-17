@@ -29,6 +29,9 @@ export default defineConfig({
     browserName: "chromium",
     viewport: { width: 1440, height: 960 },
     acceptDownloads: true,
+    // The radio picked once (radiopick.svelte.ts): the RT-950 Pro, kept as an owner's would be, so each page opens on
+    // its steps. The pick's own tests start without it (tests/e2e/console.spec.ts `noPick`).
+    storageState: { cookies: [], origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: "ferrite-console-radio", value: "rt950" }] }] },
     screenshot: "only-on-failure",
     // Tracing slows every test (seconds on the channel table); on the simulator, rerun a failure with --trace on.
     trace: radio ? "retain-on-failure" : "off",

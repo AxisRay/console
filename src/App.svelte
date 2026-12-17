@@ -17,6 +17,7 @@
   import { demoRadio } from "./lib/transport/demo";
   import { DEV_TOOLS } from "./lib/devtools";
   import { RM08_BUILD } from "./lib/rm08build";
+  import { radioPick } from "./lib/radiopick.svelte";
   import Wordmark from "./lib/components/Wordmark.svelte";
   import LiveView from "./lib/pages/LiveView.svelte";
   import About from "./lib/pages/About.svelte";
@@ -168,7 +169,7 @@
   // ?demo connects the demo radio at once; ?demo&press=MENU,DOWN then presses keys (NAME:long for a long one), one
   // every 300 ms: for trying the UI and for scripted checks. window.ferrite is the same for browser automation.
   const params = new URLSearchParams(location.search);
-  (window as unknown as { ferrite: unknown }).ferrite = { ...(RM08_BUILD ? { rm08panel, rm08install } : {}), radio, channels, library, settings, firmware, install, aprs, aprsSettings, activity, contacts, lists, migrate, satellites, debugLines, devOpts };
+  (window as unknown as { ferrite: unknown }).ferrite = { ...(RM08_BUILD ? { rm08panel, rm08install } : {}), radio, radioPick, channels, library, settings, firmware, install, aprs, aprsSettings, activity, contacts, lists, migrate, satellites, debugLines, devOpts };
   /** The sidebar's "N unwritten": the edits each section holds that aren't on the radio yet. */
   const unwritten = (id: string) =>
     id === "channels" ? channels.pending : id === "settings" ? settings.dirty.size + lists.dtmf.pending : id === "aprs" ? lists.quick.pending + lists.waypoints.pending : id === "decoders" ? lists.pager.pending : 0;

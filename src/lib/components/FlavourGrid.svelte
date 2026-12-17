@@ -4,8 +4,10 @@
   // more flavours add rows. A flavour Console has no pictures of shows its card without them.
   import { flavourName, flavourText } from "../flavours";
   import stdRadio from "../../assets/radios/rt950.svg?url";
+  import stdHome from "../../assets/flavours/standard-home.png?url";
   import stdMenu from "../../assets/flavours/standard-menu.png?url";
   import xlRadio from "../../assets/radios/rt950-xl.svg?url";
+  import xlHome from "../../assets/flavours/xl-home.png?url";
   import xlMenu from "../../assets/flavours/xl-menu.png?url";
 
   let {
@@ -15,7 +17,6 @@
     disabled = false,
     mine = null,
     label = "Flavour",
-    compact = false,
   }: {
     flavours: string[];
     /** The flavour chosen (null: none yet). */
@@ -25,32 +26,39 @@
     /** The flavour the connected radio runs, marked "On your radio" (null: none connected). */
     mine?: string | null;
     label?: string;
-    /** Smaller pictures (the Update tab: its summary and button stay in view). */
-    compact?: boolean;
   } = $props();
 
-  // By slug: the radio with its home screen in that flavour (src/assets/radios/, scripts/radio-pictures.mjs), then a
-  // settings list (sim/golden/052-d3-settings-list.png). `radio`: the whole radio, drawn; else the screen alone.
-  const PICTURES: Record<string, { src: string; what: string; radio?: boolean }[]> = {
-    "": [
-      { src: stdRadio, what: "the radio's home screen", radio: true },
-      { src: stdMenu, what: "a settings menu" },
-    ],
-    xl: [
-      { src: xlRadio, what: "the radio's home screen", radio: true },
-      { src: xlMenu, what: "a settings menu" },
-    ],
+  // By slug: the radio with its home screen in that flavour (src/assets/radios/, scripts/radio-pictures.mjs), then
+  // the home screen and a settings list at the radio's own pixels (sim/golden/000-home.png, 052-d3-settings-list.png).
+  const PICTURES: Record<string, { radio: string; screens: { src: string; what: string }[] }> = {
+    "": {
+      radio: stdRadio,
+      screens: [
+        { src: stdHome, what: "home screen" },
+        { src: stdMenu, what: "a settings menu" },
+      ],
+    },
+    xl: {
+      radio: xlRadio,
+      screens: [
+        { src: xlHome, what: "home screen" },
+        { src: xlMenu, what: "a settings menu" },
+      ],
+    },
   };
   const group = `flavour-${Math.random().toString(36).slice(2, 8)}`;
 </script>
 
-<div class="grid" class:compact role="radiogroup" aria-label={label} data-k="flavour-grid">
+<div class="grid" role="radiogroup" aria-label={label} data-k="flavour-grid">
   {#each flavours as f (f)}
     <label class="flavour" class:on={value === f} class:off={disabled} data-k="flavour-card" data-slug={f}>
       <input type="radio" name={group} value={f} checked={value === f} {disabled} onchange={() => onpick(f)} />
       {#if PICTURES[f]}
         <span class="pics">
-          {#each PICTURES[f] as p (p.src)}<img src={p.src} alt={`${flavourName(f)}: ${p.what}`} class:radio={p.radio} loading="lazy" />{/each}
+          <img class="radio" src={PICTURES[f].radio} alt={`${flavourName(f)}: the radio`} loading="lazy" />
+          <span class="screens">
+            {#each PICTURES[f].screens as p (p.src)}<img class="screen" src={p.src} alt={`${flavourName(f)}: ${p.what}`} width="240" height="320" loading="lazy" />{/each}
+          </span>
         </span>
       {/if}
       <span class="head">
@@ -103,31 +111,37 @@
     opacity: 0;
     pointer-events: none;
   }
+  /* the radio larger, its two screens beside it (side by side; they shrink with the card) */
   .pics {
     display: flex;
-    gap: 12px;
     align-items: flex-end;
     justify-content: center;
-    height: 220px;
+    gap: 12px;
   }
-  .compact .pics {
-    height: 130px;
-  }
-  img {
+  img.radio {
     display: block;
-    height: 100%;
+    height: 220px;
     width: auto;
-    min-width: 0;
-    object-fit: contain;
+    flex: none;
   }
-  /* the screen alone: as tall as the radio's own screen reads, framed */
-  img:not(.radio) {
-    height: 62%;
+  .screens {
+    display: flex;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 260px;
+    margin-bottom: 18px;
+  }
+  img.screen {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    width: 100%;
+    height: auto;
     aspect-ratio: 3 / 4;
     border-radius: 6px;
     border: 1px solid var(--line);
     background: #000;
-    margin-bottom: 14%;
   }
   .head {
     display: flex;

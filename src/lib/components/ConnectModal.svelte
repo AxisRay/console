@@ -22,8 +22,10 @@
   const avail = $derived(radio.available());
   let pin = $state("");
 
-  // Step one: the radio (radios.ts); step two: its ways to connect. Each visit starts at step one.
-  let chosen = $state("");
+  // Step one: the radio (radios.ts); step two: its ways to connect. A radio picked before (radiopick.svelte.ts, kept
+  // on this computer) opens at step two; "Other radio" goes back to step one.
+  const kept = radioPick.kept;
+  let chosen = $state(kept && !radioCard(kept)?.soon ? kept : "");
   const card = $derived(radioCard(chosen));
   function choose(slug: string) {
     radio.error = "";

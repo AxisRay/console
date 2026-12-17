@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { allowUnsigned, expect, onRadio, shot, test } from "./helpers";
+import { allowUnsigned, expect, noPick, onRadio, shot, test } from "./helpers";
 import { ferriteDir } from "./procs";
 
 test.skip(onRadio(), "the fakes run on the simulator only");
@@ -175,6 +175,26 @@ async function backUp(page: Page) {
   await expect(wizard(page).getByRole("button", { name: "Save the backup…" })).toBeVisible({ timeout: 90_000 });
 }
 
+test("install: the backup finishes and its save step shows by itself; the radio pick never takes over mid-job", async ({ page }) => {
+  // Alex, Dec 17, 2026 (a real RT-950 Pro): the save step stayed hidden behind the radio cards until he clicked the
+  // RT-950 Pro again. Here no radio is kept (a link straight to #install), the radio drops into the bootloader for
+  // the read, and nothing but the wizard's own buttons is clicked.
+  const flashPath = join(dir(), "flash.bin");
+  writeFileSync(flashPath, chip());
+  setMode({ flash: flashPath });
+  await noPick(page);
+  await serveRelease(page);
+  await open(page);
+  const cards = page.locator('[data-k="radio-pick"]');
+  await expect(cards).toHaveCount(0);
+  await wizard(page).getByRole("button", { name: "Back up the radio" }).click();
+  await expect(cards).toHaveCount(0); // a job started: the RT-950 Pro is the radio
+  await expect(page.locator('[data-k="radio-header"]')).toHaveAttribute("data-slug", "rt950");
+  await expect(wizard(page).getByRole("button", { name: "Save the backup…" })).toBeVisible({ timeout: 90_000 });
+  await expect(cards).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("ferrite-console-radio"))).toBe("rt950");
+});
+
 test("install: back up, save, install; no SSB file asked for", async ({ page }, info) => {
   const flash = chip();
   const flashPath = join(dir(), "flash.bin");
@@ -317,14 +337,15 @@ test("install: UPD-37 the flavours as cards with their pictures, Standard chosen
   const cards = page.locator('[data-k="flavour-card"]');
   await expect(cards.locator('[data-k="flavour-name"]')).toHaveText(["Standard", "Ferrite XL"]);
   await expect(cards.nth(1).locator('[data-k="flavour-text"]')).toContainText("16 px");
-  // each card's two pictures load: the radio with its home screen in that flavour (src/assets/radios/), and a
-  // settings menu (240x320)
+  // each card's three pictures load: the radio with its home screen in that flavour (src/assets/radios/), then its
+  // home screen and a settings menu (240x320)
   for (const img of await cards.locator("img").all()) {
     await img.scrollIntoViewIfNeeded();
     const radio = await img.evaluate((i: HTMLImageElement) => i.classList.contains("radio"));
     await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBe(radio ? 352 : 240);
   }
   await expect(cards.locator("img.radio")).toHaveCount(2);
+  await expect(cards.locator("img.screen")).toHaveCount(4);
   await expect(cards.nth(0).locator("input")).toBeChecked();
   await expect(page.getByRole("button", { name: "Start install (Standard)…" })).toBeVisible();
   await cards.nth(1).click();

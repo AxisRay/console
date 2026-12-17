@@ -1,5 +1,6 @@
 <script lang="ts">
   import RadioPick from "../components/RadioPick.svelte";
+  import { radioPick } from "../radiopick.svelte";
   import { RM08_BUILD } from "../rm08build";
   import NotOnThisRadio from "../components/NotOnThisRadio.svelte";
   import Rm08Start from "../components/Rm08Start.svelte";
@@ -38,7 +39,10 @@
   const left = $derived(eta.left(I.done, I.total));
 </script>
 
-<RadioPick />
+<RadioPick busy={I.running || I.connected || I.restoreStep !== "idle"} />
+<!-- the page's own steps: once a radio is picked (or connected), and not a locked one; always while its job has
+     started (the pick never hides a running backup, its save, an install or an update) -->
+{#if radioPick.ready || I.running || I.connected || I.restoreStep !== "idle"}
 {#if RM08_BUILD && (rm08Radio.shownModel?.id === RM08 || (!rm08Radio.shownModel && (rm08install.holds || rm08install.chosen)))}
 <Rm08Start kind="restore" />
 {:else}
@@ -171,6 +175,7 @@
   </section>
 </div>
 </NotOnThisRadio>
+{/if}
 {/if}
 
 <style>
