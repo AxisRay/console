@@ -2,7 +2,7 @@
   // UPD-37: the flavours as cards to pick from (Install; Update's "Change flavour…"): each with pictures of the radio
   // in it (Ferrite's simulator renders), its name and its text (flavours.ts). Two columns, one on a narrow window;
   // more flavours add rows. A flavour Console has no pictures of shows its card without them.
-  import { flavourName, flavourText } from "../flavours";
+  import { flavourStage, flavourName, flavourText } from "../flavours";
   import stdRadio from "../../assets/radios/rt950.svg?url";
   import stdHome from "../../assets/flavours/standard-home.png?url";
   import stdMenu from "../../assets/flavours/standard-menu.png?url";
@@ -63,6 +63,7 @@
       {/if}
       <span class="head">
         <strong data-k="flavour-name">{flavourName(f)}</strong>
+        {#if flavourStage(f)}<span class="tag stage" data-k="flavour-stage">{flavourStage(f)}</span>{/if}
         {#if mine !== null && f === mine}<span class="tag">On your radio</span>{/if}
         {#if value === f}<span class="tag chosen">Chosen</span>{/if}
       </span>
@@ -155,6 +156,10 @@
     border-radius: 999px;
     border: 1px solid var(--line);
     color: var(--sub);
+  }
+  .tag.stage {
+    border-color: var(--amber);
+    color: var(--amber);
   }
   .tag.chosen {
     border-color: var(--blue);

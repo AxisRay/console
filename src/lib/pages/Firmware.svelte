@@ -18,7 +18,7 @@
   import { olderThan } from "../version";
   import { ssb } from "../ssb.svelte";
   import { untrack } from "svelte";
-  import { flavourName } from "../flavours";
+  import { flavourStage, flavourName } from "../flavours";
   import FlavourGrid from "../components/FlavourGrid.svelte";
 
   let fileInput: HTMLInputElement;
@@ -57,6 +57,8 @@
   const missing = $derived(!!radio.hello && firmware.flavour === null && flavours.length > 0);
   const canChange = $derived(!chosen && (flavours.length > 1 || missing));
   let changing = $state(false);
+  // the flavours other than the radio's, named on the closed Change flavour panel
+  const others = $derived(flavours.filter((f) => f !== firmware.radioFlavour));
   const showFlavours = $derived(canChange && (changing || (firmware.flavour !== null && firmware.flavour !== firmware.radioFlavour)));
   // Back to the radio's own flavour (when there is a release of it) and the cards put away.
   const keepable = $derived(flavours.includes(firmware.radioFlavour));
@@ -133,9 +135,11 @@
       </div>
       {/if}
     {:else if canChange}
-      <div class="row">
-        <button class="btn quiet" data-k="flavour-change" disabled={firmware.running} onclick={() => (changing = true)}>Change flavour…</button>
-      </div>
+      <!-- UPD-37 (Alex, Dec 17, 2026): in view but not in the way: a closed panel naming what else there is; open, the cards -->
+      <button class="flavour-more" data-k="flavour-change" disabled={firmware.running} onclick={() => (changing = true)} aria-expanded="false">
+        <span class="fm-title">Change flavour <span class="fm-chev" aria-hidden="true">▾</span></span>
+        <span class="fm-line">Also for this radio: {#each others as f, i (f)}{i ? ", " : ""}<strong>{flavourName(f)}</strong>{#if flavourStage(f)} <span class="fm-stage">{flavourStage(f)}</span>{/if}{/each}</span>
+      </button>
     {/if}
     {#if firmware.switchLine}
       <p class="note" role="status" data-k="flavour-switch">{firmware.switchLine}</p>
@@ -325,6 +329,45 @@
   }
   .sub {
     color: var(--sub);
+  }
+  .flavour-more {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    margin: 12px 0 4px;
+    padding: 10px 14px;
+    border: 1px dashed var(--blue);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .flavour-more:hover:not(:disabled) {
+    border-style: solid;
+    background: color-mix(in srgb, var(--blue) 8%, transparent);
+  }
+  .flavour-more:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .fm-title {
+    font-weight: 600;
+    color: var(--blue);
+  }
+  .fm-line {
+    color: var(--sub);
+    font-size: 14px;
+  }
+  .fm-stage {
+    font-size: 12px;
+    padding: 0 6px;
+    border: 1px solid var(--amber);
+    border-radius: 999px;
+    color: var(--amber);
   }
   .note {
     color: var(--amber);

@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  flavourStage,
   flavourTag,
   feedReleases,
   flavourName,
@@ -132,4 +133,10 @@ test("flavours: the update's summary names a kept flavour once in front, each si
   // the file's flavour not known yet (a bare .btf being read): the radio's side alone
   assert.deepEqual(versionsLine("xl", null, "0.9.15", "0.9.16"), { lead: "", now: "0.9.15 Ferrite XL", next: "0.9.16" });
   assert.deepEqual(versionsLine("", null, "0.9.15", "0.9.16"), { lead: "", now: "0.9.15", next: "0.9.16" });
+});
+
+test("UPD-37: Ferrite XL is marked Early access; standard and unknown flavours have no stage", () => {
+  assert.equal(flavourStage("xl"), "Early access");
+  assert.equal(flavourStage(""), "");
+  assert.equal(flavourStage("big"), "");
 });
