@@ -40,7 +40,7 @@ function embedded(single, rm08) {
 
 // What each build carries of public/firmware (scripts/bundle-firmware.mjs: the Ferrite release and the reader).
 // The downloads (the desktop app: --mode app; the single file: --mode single) keep the release; the website build
-// (the default) drops it and keeps only the reader (the Install wizard's backup step), so the page offers a file to
+// (the default) drops it, and the flavours' (UPD-37), and keeps only the reader (the Install wizard's backup step), so the page offers a file to
 // pick until it fetches the GitHub release.
 function webFirmware(keep) {
   let outDir;
@@ -54,9 +54,12 @@ function webFirmware(keep) {
       const m = new URL("manifest.json", dir);
       if (!existsSync(m)) return;
       const manifest = JSON.parse(readFileSync(m, "utf8"));
-      if (manifest.ferrite) {
-        for (const f of [manifest.ferrite.file, `${manifest.ferrite.file}.minisig`]) rmSync(new URL(f, dir), { force: true });
+      // the standard release and every flavour's (UPD-37): the website takes them all from the feed
+      const releases = [manifest.ferrite, ...Object.values(manifest.flavours ?? {})].filter(Boolean);
+      if (releases.length) {
+        for (const r of releases) for (const f of [r.file, `${r.file}.minisig`]) rmSync(new URL(f, dir), { force: true });
         delete manifest.ferrite;
+        delete manifest.flavours;
         writeFileSync(m, JSON.stringify(manifest, null, 1) + "\n");
       }
     },
