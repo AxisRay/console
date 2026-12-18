@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WritesNote from "../components/WritesNote.svelte";
   // APRS › APRS Settings: MENU 0 5 as the link changes it: the APRS record (LINK-43: frequency, beacon, power, path,
   // digipeater, SSID, custom path, FX.25) and the settings no record carries (symbol, comment, ambiguity, Mic-E,
   // telemetry, TX delay and level: the terminal's `dump` and `set`), shown as the menu shows them and changed with the
@@ -75,14 +76,15 @@
 </script>
 
 <div class="pg">
+  <WritesNote />
   <div class="pg-bar" role="toolbar" aria-label="APRS settings">
     <div class="grp">
       <button class="btn" disabled={!connected || busy} onclick={read} title="Read the APRS record from the radio">Read from radio</button>
       <button
         class="btn primary"
-        disabled={!connected || busy || !s.record || !s.lengthOk}
+        disabled={!connected || busy || !s.record || !s.lengthOk || !!radio.writeRefusal}
         onclick={() => s.startWrite()}
-        title="Backs the radio's APRS settings up to a file, shows what changes, then writes on your OK"
+        title={radio.writeRefusal ?? "Backs the radio's APRS settings up to a file, shows what changes, then writes on your OK"}
       >
         Write to radio…
       </button>

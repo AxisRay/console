@@ -174,6 +174,10 @@ impl DemoRadio {
                 r.extend([l, l]); // LINK-62: the layouts (this firmware's, the chip's)
                 let gen = self.side.store.lists_versions().iter().fold(0u32, |a, &v| a.wrapping_add(v));
                 r.extend(gen.to_le_bytes()); // LINK-71
+                // The radio (`crate::model`): a radio other than the RT-950 Pro says which (the RM-08 build's demo)
+                if ferrite_core::model::MODEL.id != crate::model::RT950 {
+                    r.push(ferrite_core::model::MODEL.id);
+                }
                 (Status::Ok, r)
             }
             msg::INFO => {
@@ -214,8 +218,10 @@ impl DemoRadio {
     fn state(&self) -> Vec<u8> {
         use ferrite_core::link::state as m;
         let flags = m::DRY | if self.locked { m::LOCKED } else { 0 };
-        let mut r = vec![m::VERSION, self.active as u8, flags, 76];
-        r.extend(7_900u16.to_le_bytes());
+        // A battery at 76 % (7.9 V), or the RM-08's 13.8 V supply (no percentage)
+        let (pct, mv) = if ferrite_core::model::FIXED_SUPPLY { (0, 13_800u16) } else { (76, 7_900) };
+        let mut r = vec![m::VERSION, self.active as u8, flags, pct];
+        r.extend(mv.to_le_bytes());
         r.extend([2, 8]); // GPS: a fix, 8 satellites
         r.extend(45_421_500i32.to_le_bytes()); // Ottawa, as the channels
         r.extend((-756_972_000i32).to_le_bytes());
@@ -240,7 +246,11 @@ impl DemoRadio {
     }
 
     fn page(&mut self) -> (Status, Vec<u8>) {
-        let n = self.more.len().min(PAGE);
+        let mut n = self.more.len().min(PAGE);
+        // On a character's boundary: each page is read as text by itself (a "·" cut in two showed as two "�")
+        while n < self.more.len() && n > 0 && self.more[n] & 0xC0 == 0x80 {
+            n -= 1;
+        }
         let chunk: Vec<u8> = self.more.drain(..n).collect();
         let mut r = vec![(!self.more.is_empty()) as u8];
         r.extend(chunk);
@@ -264,7 +274,9 @@ impl DemoRadio {
             self.step(action as i8 as i32);
             return (Status::Ok, Vec::new());
         }
-        if code > key::LAST_CODE || action > key::LONG {
+        // The RM-08's own keys sit past the RT-950's codes (`ferrite_core::keys::RM08_CODES`)
+        let rm08_key = ferrite_core::model::MODEL.id == crate::model::RM08 && ferrite_core::keys::rm08_key(code).is_some();
+        if (code > key::LAST_CODE && !rm08_key) || action > key::LONG {
             return (Status::BadArg, Vec::new());
         }
         if action != key::SHORT && action != key::LONG {
@@ -280,6 +292,21 @@ impl DemoRadio {
             self.toast = Some(("Locked", "Hold # to unlock".into()));
             return (Status::Ok, Vec::new());
         }
+        // The RM-08's front panel: MENU and EXIT as the keypad's, the knob's push as OK; BAND, "—" and APRS say so.
+        let k = match k {
+            Key::FrontMenu | Key::Push => Key::Menu,
+            Key::FrontExit => Key::Exit,
+            Key::Band | Key::Dash | Key::Aprs => {
+                let name = match k {
+                    Key::Band => "BAND",
+                    Key::Dash => "\u{2014}",
+                    _ => "APRS",
+                };
+                self.toast = Some(("Demo", format!("{name}{} does nothing here", if long { " held" } else { "" })));
+                return (Status::Ok, Vec::new());
+            }
+            k => k,
+        };
         match (k, self.menu) {
             (Key::Hash, _) if long => {
                 self.locked = !self.locked;
@@ -320,8 +347,10 @@ impl DemoRadio {
             "state frame={} ago=0 dark=0 locked={} active={act} keyed=- remote=0 mode=off fm=0\n",
             self.frame, self.locked as u8
         );
+        // The status bar's power: a battery's percentage, or a fixed supply's volts (uistate.rs: `supply` mV, `tier`)
+        let power = if ferrite_core::model::FIXED_SUPPLY { "bt_on=0 bt=0 supply=13800 tier=0" } else { "bt_on=1 bt=1 battery=76 low=0 cutoff=0" };
         t += &format!(
-            "bar lock={} scan=0 watch=0 inbox=1 alert=0 gps=fix bt_on=1 bt=1 battery=76 low=0 cutoff=0 dry=1 clock=12:34 utc=0 call=\"\"\n",
+            "bar lock={} scan=0 watch=0 inbox=1 alert=0 gps=fix {power} dry=1 clock=12:34 utc=0 call=\"\"\n",
             self.locked as u8
         );
         if let Some((h, b)) = &self.toast {
@@ -473,6 +502,7 @@ mod tests {
         let l = ferrite_core::layout::LAYOUT_VERSION as u8;
         assert_eq!(h.layouts, Some(crate::answers::Layouts { firmware: l, chip: l }));
         assert!(h.lists_gen.is_some());
+        assert_eq!(h.model, ferrite_core::model::MODEL.id, "the demo names the radio it is built for");
         let (_, i) = ask(&mut r, &mut s, msg::INFO, &[]);
         assert_eq!(Info::parse(&i).unwrap().uid_text.unwrap().len(), 23);
         let ui_text = |r: &mut DemoRadio, s: &mut Session| {
@@ -498,6 +528,20 @@ mod tests {
         let (st, _) = ask(&mut r, &mut s, msg::KEY, &[key::PTT, key::ON, key::ACTIVE]);
         assert_eq!(st, Status::Invalid as u8, "the demo never transmits");
         assert_eq!(ask(&mut r, &mut s, 0x55, &[]).0, Status::UnknownType as u8);
+        // The bar's power: a battery's percentage, or the RM-08's supply volts
+        let bar = &ui_text(&mut r, &mut s).bar;
+        assert_eq!(bar.contains_key("supply"), ferrite_core::model::FIXED_SUPPLY);
+        assert_eq!(bar.contains_key("battery"), !ferrite_core::model::FIXED_SUPPLY);
+        // The RM-08's front keys: its build takes them (the front MENU opens the quick menu as MENU does); the
+        // RT-950's refuses their codes.
+        ask(&mut r, &mut s, msg::KEY, &crate::keys::payload("BACK", crate::keys::Action::Short).unwrap());
+        let (st, _) = ask(&mut r, &mut s, msg::KEY, &crate::keys::payload("FMENU", crate::keys::Action::Short).unwrap());
+        if ferrite_core::model::MODEL.id == crate::model::RM08 {
+            assert_eq!(st, 0);
+            assert_eq!(ui_text(&mut r, &mut s).screen.unwrap().id, "Quick");
+        } else {
+            assert_eq!(st, Status::BadArg as u8);
+        }
     }
 
     /// LINK-50: `STREAM` from the demo: its readback's pages, numbered from the request's seq, `STREAM` last, the

@@ -14,8 +14,9 @@
   import { Eta, etaText } from "../eta";
   import { radio } from "../radio.svelte";
   import { signatureText } from "../signature";
-  import { batteryAllows, batteryCheck } from "../batteryGuard";
+  import { batteryAllows, powerCheck } from "../batteryGuard";
   import { appUpdate } from "../updates.svelte";
+  import { versionsLine } from "../flavours";
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -26,22 +27,25 @@
   const busy = $derived(firmware.running || radio.phase === "updating");
 
   // UPD-29 (decision 477): the battery, read when the wizard opens and again on asking; below 50% a warning to
-  // accept, below 30% refused.
-  let pct = $state<number | null>(null);
+  // accept, below 30% refused. A fixed supply (the RM-08): its volts, refused below 11.5 V.
+  let power = $state<{ pct: number; mv: number } | null>(null);
   let reading = $state(false);
   let goOn = $state(false);
   async function readBattery() {
     reading = true;
-    pct = await radio.battery();
+    power = await radio.power();
     reading = false;
   }
   $effect(() => {
     if (onCable && step === 1) void readBattery();
   });
-  const battery = $derived(batteryCheck(pct, "updating"));
+  const battery = $derived(powerCheck(radio.model?.supply, power, "updating"));
   const charged = $derived(batteryAllows(battery, goOn));
 
-  // Open with nothing chosen: the bundled release.
+  // UPD-37: the flavour in the summary once either side isn't the standard one: named once in front when it stays
+  // ("Ferrite XL 0.9.15 → 0.9.16"), on each side for a switch
+  const versions = $derived(versionsLine(firmware.radioFlavour, firmware.target, radio.info?.firmware ?? radio.hello?.firmware ?? "?", firmware.check?.version ?? "?"));
+  // Open with nothing chosen: the bundled release (of the flavour offered: the radio's, or the one picked).
   $effect(() => {
     if (!firmware.check && firmware.bundled && !firmware.running) void firmware.useBundled();
   });
@@ -75,10 +79,14 @@
     {#if step === 1}
       {#if check}
         <div class="versions">
-          <span data-k="now">{radio.info?.firmware ?? radio.hello?.firmware ?? "?"}</span>
+          {#if versions.lead}<span data-k="lead">{versions.lead}</span>{/if}
+          <span data-k="now">{versions.now}</span>
           <span class="arrow">→</span>
-          <span class="to" data-k="new">{check.version ?? "?"}</span>
+          <span class="to" data-k="new">{versions.next}</span>
         </div>
+        {#if firmware.switchLine}
+          <p class="switch" role="status" data-k="flavour-switch"><strong>{firmware.switchLine}</strong></p>
+        {/if}
         {#if firmware.signature}
           <p class="sig" class:signed={firmware.signature.kind === "signed"} class:bad={firmware.signature.kind === "bad"}>
             {signatureText(firmware.signature)}
@@ -230,6 +238,7 @@
     gap: 14px;
     align-items: baseline;
     justify-content: center;
+    flex-wrap: wrap;
     font-size: 22px;
     font-weight: 600;
   }
@@ -238,6 +247,11 @@
   }
   .to {
     color: var(--blue);
+  }
+  .switch {
+    margin: 10px 0 0;
+    text-align: center;
+    color: var(--amber);
   }
   .sig {
     margin: 0;

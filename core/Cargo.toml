@@ -11,6 +11,13 @@ ferrite-core.workspace = true
 ferrite-app.workspace = true
 ferrite-ui.workspace = true
 ferrite-store.workspace = true
+at32-usbd.workspace = true
 minisign-verify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[features]
+# Builds the core against Ferrite's crates for the RM-08 (their help texts, settings entries and the demo radio's
+# radio side are compiled per radio). Console's own facts about each radio are run-time data (`model`), so one
+# Console serves both; this only picks which build of Ferrite's code comes along (scripts/build-wasm.mjs builds both).
+radio-rm08 = ["ferrite-core/radio-rm08", "ferrite-app/radio-rm08", "ferrite-ui/radio-rm08"]

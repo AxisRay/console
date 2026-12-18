@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { allowUnsigned, connect, disconnect, expect, onRadio, resetFake, openConsole, shot, state, test } from "./helpers";
+import { ferriteDir } from "./procs";
 
 test.skip(onRadio(), "the HELLO hook and the fake bootloader run on the simulator only");
 test.afterEach(async ({ page }) => {
@@ -37,7 +38,7 @@ function testBtf(kb = 16): Buffer {
 function imageFfw(btf: Buffer): Buffer {
   const d = mkdtempSync(join(tmpdir(), "ferrite-ffw-"));
   writeFileSync(join(d, "x.btf"), btf);
-  const ffw = new URL("../../../ferrite/tools/ffw.py", import.meta.url).pathname;
+  const ffw = `${ferriteDir}/tools/ffw.py`;
   const r = spawnSync("python3", [ffw, "pack", join(d, "x.ffw"), "--btf", join(d, "x.btf"), "--kind", "tx", "--build", "e2e0003", "--version", "9.8.7"], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`ffw.py: ${r.stderr}`);
   const b = readFileSync(join(d, "x.ffw"));

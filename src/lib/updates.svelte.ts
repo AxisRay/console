@@ -1,13 +1,14 @@
 // UPD-25, UPD-26 (ferrite decision 394): newer releases from the internet, so a new Ferrite needs no new Console and
 // Console can update itself. On since 0.9.0, the first public release (written Nov 13, 2026, and off until then).
 // With UPDATES_ON false nothing is fetched and nothing shows.
-import { loadCore } from "./core";
 import { isTauri } from "./transport/native";
 import { olderThan } from "./version";
-import { isFeed, newerIn, type Feed } from "./feed";
+import { isFeed, type Feed } from "./feed";
 import { CONSOLE_VERSION } from "./codeplug.svelte";
 
-export const UPDATES_ON = true;
+// VITE_NO_FEED=1 (a test server: a branch's Console older than the released one, which would otherwise ask to be
+// updated first, UPD-30) leaves the feed out.
+export const UPDATES_ON = import.meta.env.VITE_NO_FEED !== "1";
 
 /** UPD-25: the feed naming the latest Ferrite (and Console), served with CORS so the web build can read it too. */
 export const FEED = "https://ferritefw.dev/releases/latest.json";
@@ -32,12 +33,6 @@ export function feed(): Promise<Feed | null> {
     }
   })();
   return fetched;
-}
-
-/** UPD-25: the latest Ferrite from the feed when it is newer than `than` (the bundled release's version, or ""). */
-export async function newerFirmware(than: string) {
-  await loadCore(); // the callers go on to use the core (checking the file): loaded first, as before
-  return newerIn(await feed(), than, CONSOLE_VERSION); // UPD-30.1
 }
 
 type Pending = { version: string; downloadAndInstall: () => Promise<void> };

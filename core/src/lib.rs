@@ -33,6 +33,7 @@
 //! - [`sats`]: satellite mode's satellites (LINK-63 – LINK-65): sats.json into records, the info record, SAT-21's rule.
 //! - [`wmm`]: the World Magnetic Model WMM2025, for the declination written with the satellites (SAT-18).
 //! - [`arrange`]: the channel table renumbered, a channel inserted, several moved together (console#55, #104).
+//! - [`model`]: the radios Console knows (RT-950 Pro, RM-08) as run-time data, picked by `HELLO`'s model byte.
 //! - [`zonecap`]: a zone holds 256 channels at most (CHAN-35): the counts, the refusal, and splitting a long list.
 
 pub mod acars_own;
@@ -40,6 +41,7 @@ pub mod airlines;
 pub mod answers;
 pub mod aprs;
 pub mod audio;
+pub mod binx;
 pub mod aprs_settings;
 pub mod channels;
 pub mod arrange;
@@ -62,11 +64,14 @@ pub mod liveview;
 pub mod log;
 pub mod merge;
 pub mod migrate;
+pub mod model;
 pub mod plan;
 pub mod presets;
 pub mod radioside;
 pub mod records;
 pub mod recover;
+pub mod rm08install;
+pub mod rm08stock;
 pub mod satmap;
 pub mod sats;
 pub mod session;
@@ -76,6 +81,7 @@ pub mod state;
 pub mod timing;
 pub mod ui;
 pub mod uid;
+pub mod usbhid;
 pub mod wmm;
 pub mod zonecap;
 

@@ -7,12 +7,12 @@
 // and Barlow (the wordmark) keep printable ASCII, as the radio's own fonts do (ferrite tools/fontgen.py).
 // subset-font (harfbuzz in wasm, pinned in package.json) needs nothing outside node_modules.
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import subsetFont from "subset-font";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const fonts = join(root, "../ferrite/fonts");
+const fonts = join(resolve(root, process.env.FERRITE_DIR ?? "../ferrite"), "fonts");
 const out = join(root, "src/fonts");
 
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => String.fromCodePoint(a + i)).join("");

@@ -2,7 +2,8 @@
 // build (Web Serial, Web Bluetooth), the Tauri desktop app and, later, iOS and Android (native serial and BLE behind
 // Tauri commands) all plug in here.
 
-export type TransportKind = "cable" | "bluetooth" | "demo";
+/** "usb": the RM-08's USB link (HID reports carrying the same link bytes as the cable: hidpipe.ts). */
+export type TransportKind = "cable" | "bluetooth" | "usb" | "demo";
 
 export interface Transport {
   readonly kind: TransportKind;
@@ -22,6 +23,9 @@ export interface Transport {
   setBaud?(rate: number): Promise<void>;
   /** Bluetooth only: the module's speed unlock (LINK-15.1, FF31's one allowed write). True if it was written. */
   unlock?(): Promise<boolean>;
+  /** USB only (the RM-08): the HID report port under the link, handed over to a stock-side job (the update): the
+   *  link stops reading it. */
+  reports?(): import("./hidpipe").ReportPort;
   /** Opens the same port or radio again with no chooser (reconnecting after the link dropped); throws while it
    *  isn't there. Absent where that can't be done (the demo radio). */
   reopen?(): Promise<Transport>;

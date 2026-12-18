@@ -3,6 +3,7 @@
 // Bluetooth through `btleplug` (FFE0/FFE1; FF31 only for the speed unlock, LINK-15.1, which the shell checks). The user picks a port or a radio in the app's own
 // picker (picker.svelte.ts); received bytes and the close reason come back on a Tauri channel.
 import { picker, type PickItem } from "../picker.svelte";
+import type { ReportPort } from "./hidpipe";
 import type { Transport, TransportKind } from "./types";
 
 export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -12,6 +13,7 @@ const api = () => import("@tauri-apps/api/core");
 type PortRow = { name: string; detail: string; cable: boolean };
 type BleRow = { id: string; name: string; rssi: number | null };
 type Opened = { label: string; baud: number | null };
+type HidRow = { path: string; name: string; serial: string; interface: number };
 
 const sources = {
   cable: {
@@ -19,6 +21,15 @@ const sources = {
       const { invoke } = await api();
       const rows = await invoke<PortRow[]>("serial_ports");
       return rows.map((r) => ({ id: r.name, name: r.name.replace(/^\/dev\/cu\./, ""), detail: r.detail, likely: r.cable }));
+    },
+  },
+  // The RM-08 (2E3C:5745) through hidapi: src-tauri/src/hid.rs.
+  usb: {
+    every: 1000,
+    async list(): Promise<PickItem[]> {
+      const { invoke } = await api();
+      const rows = await invoke<HidRow[]>("hid_devices");
+      return rows.map((r) => ({ id: r.path, name: r.name, detail: r.serial ? `serial ${r.serial}` : r.path, likely: true }));
     },
   },
   bluetooth: {
@@ -113,6 +124,77 @@ export class NativeTransport implements Transport {
     const run = async () => {
       const { invoke } = await api();
       await invoke("transport_write", { bytes: Array.from(bytes) });
+    };
+    const r = this.queue.then(run, run);
+    this.queue = r.catch(() => {});
+    return r;
+  }
+
+  async close() {
+    this.closing = true;
+    const { invoke } = await api();
+    await invoke("transport_close");
+  }
+}
+
+/** The RM-08's HID reports through the shell (hidapi): each event is one 64-byte report, ID first; each write one
+ *  report. The console pipe and the handshake run here in the webview (hidpipe.ts), as in the browser. */
+export class NativeHidPort implements ReportPort {
+  label = "USB (RM-08)";
+  onReport: (r: Uint8Array) => void = () => {};
+  onClose: (why: string) => void = () => {};
+  private closing = false;
+  private queue: Promise<void> = Promise.resolve();
+
+  private constructor(
+    private id: string,
+    private kind: "usb" | "touch" = "usb",
+    private explain: (why: string) => string = (why) => why,
+  ) {}
+
+  /** The app's picker (the 2E3C:5745 devices hidapi sees), then the device opened. */
+  static async open(): Promise<NativeHidPort> {
+    return NativeHidPort.openId(await picker.pick("usb", sources.usb));
+  }
+
+  /** The RM-08 through a Ferrite Touch panel (src-tauri/src/touch.rs: the shell opens the panel's relay, `url` with
+   *  its access code); the same reports. `explain` puts the shell's close reasons ("closed: ...") in words; the
+   *  shell's open errors ("refused: ...", "unreachable: ...") are the caller's (rm08touch.svelte.ts). */
+  static async openTouch(url: string, label: string, explain: (why: string) => string): Promise<NativeHidPort> {
+    const p = await NativeHidPort.openId(url, "touch", explain);
+    p.label = label;
+    return p;
+  }
+
+  private static async openId(id: string, kind: "usb" | "touch" = "usb", explain?: (why: string) => string): Promise<NativeHidPort> {
+    const { invoke, Channel } = await api();
+    const p = new NativeHidPort(id, kind, explain);
+    const events = new Channel<ArrayBuffer | string>();
+    events.onmessage = (m) => {
+      if (typeof m === "string") {
+        if (!p.closing) p.onClose(p.explain(m));
+      } else p.onReport(new Uint8Array(m));
+    };
+    const opened = await invoke<Opened>("transport_open", { kind, id, events });
+    p.label = opened.label;
+    return p;
+  }
+
+  /** The same device path; after a restart hidapi may give it another path, so the one RM-08 listed then. The
+   *  Touch: the same panel. */
+  async reopen(): Promise<NativeHidPort> {
+    if (this.kind === "touch") return NativeHidPort.openTouch(this.id, this.label, this.explain);
+    const { invoke } = await api();
+    const rows = await invoke<HidRow[]>("hid_devices");
+    const id = rows.some((r) => r.path === this.id) ? this.id : rows.length === 1 ? rows[0].path : null;
+    if (!id) throw new Error(rows.length ? "More than one RM-08 is connected: pick one." : "The RM-08 isn't back yet.");
+    return NativeHidPort.openId(id);
+  }
+
+  send(report: Uint8Array): Promise<void> {
+    const run = async () => {
+      const { invoke } = await api();
+      await invoke("transport_write", { bytes: Array.from(report) });
     };
     const r = this.queue.then(run, run);
     this.queue = r.catch(() => {});

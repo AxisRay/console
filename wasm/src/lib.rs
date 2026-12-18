@@ -1,8 +1,9 @@
 //! The core for the browser. Structures cross as JSON strings (the UI parses them); bytes as `Uint8Array`.
 
 use ferrite_console_core::{
-    airlines, answers, aprs, aprs_settings, arrange, channels, chirp, demo, ffw, firmware, install, keys, library, lists,
-    liveview, log, migrate, plan, records, sats, session, settings, signature, timing, ui, uid, wmm, zonecap,
+    airlines, answers, aprs, aprs_settings, arrange, binx, channels, chirp, demo, ffw, firmware, install, keys, library, lists,
+    liveview, log, migrate, model, plan, records, rm08install, rm08stock, sats, session, settings, signature, timing, ui, uid, usbhid, wmm,
+    zonecap,
 };
 use wasm_bindgen::prelude::*;
 
@@ -127,9 +128,23 @@ pub fn protocol() -> String {
                    "MSG": event::MSG, "MSG_STATE": event::MSG_STATE, "UI": event::UI, "QUIET_MS": event::QUIET_MS, "DICT": liveview::DICT },
         "knobMax": key::KNOB_MAX,
         "keys": keys::NAMES,
+        "keysRm08": keys::NAMES_RM08,
         "timing": timing::TIMING,
     })
     .to_string()
+}
+
+/// The radios Console knows (`model::MODELS`), as JSON: one Console for all of them, the connected one picked by
+/// `HELLO`'s model byte.
+#[wasm_bindgen]
+pub fn models() -> String {
+    json(&model::MODELS)
+}
+
+/// The radio this core's ferrite crates were built for (1 the RT-950 Pro, 2 the RM-08: the `radio-rm08` build).
+#[wasm_bindgen]
+pub fn built_for() -> u8 {
+    model::built_for().id
 }
 
 /// LINK-19.8: the radio's screen colours under `theme` (RGB565, in `ui::PALETTE`'s order).
@@ -848,52 +863,109 @@ impl FirmwareUpdate {
     }
 }
 
-// The update file, `.ffw` (`ferrite_console_core::ffw`, ferrite decision 335).
+// The update file, `.ffw` (`ferrite_console_core::ffw`, ferrite decision 335; UPD-32 – UPD-36).
 
-/// A checked `.ffw`: its image, and the raw writes that put its SPI parts on the radio after the MCU flash.
+/// A checked `.ffw` (format 1 or 2) and the connected radio's entry from it: its MCU image, and the raw writes that
+/// put its SPI parts (and the chosen language pack) on the radio after the MCU flash.
 #[wasm_bindgen]
 pub struct FfwFile {
-    f: ffw::Ffw,
+    f: Option<ffw::Ffw>,
+    plan: Option<ffw::Plan>,
+    parts: Vec<ffw::Part>,
     steps: Vec<migrate::Step>,
 }
 
 #[wasm_bindgen]
 impl FfwFile {
-    /// Throws every problem, one a line, when the file isn't one to install (UPD-21, UPD-24); `dev_unsigned`: the
-    /// developer option that takes an unsigned file.
+    /// Throws every problem, one a line, when the file isn't one to install (UPD-21, UPD-24, UPD-34) or has nothing
+    /// for the radio: `model` is its link id (HELLO's model byte, 1 for the RT-950 Pro, 2 for the RM-08),
+    /// `language` the language pack to write (none: English alone), `flash_size` its SPI flash in bytes when
+    /// known; `dev_unsigned`: the developer option that takes an unsigned file.
     #[wasm_bindgen(constructor)]
-    pub fn new(b: &[u8], dev_unsigned: bool) -> Result<FfwFile, JsError> {
+    pub fn new(b: &[u8], dev_unsigned: bool, model: u8, language: Option<String>, flash_size: Option<f64>) -> Result<FfwFile, JsError> {
         let f = ffw::read(b, dev_unsigned).map_err(|p| JsError::new(&p.join("\n")))?;
-        let steps = ffw::write_plan(&f.parts).map_err(|e| JsError::new(&e))?;
-        Ok(FfwFile { f, steps })
+        let mut me = FfwFile { f: Some(f), plan: None, parts: Vec::new(), steps: Vec::new() };
+        me.replan(model, language, flash_size.map(|n| n as u64))?;
+        Ok(me)
+    }
+    fn replan(&mut self, model: u8, language: Option<String>, flash: Option<u64>) -> Result<(), JsError> {
+        let f = self.f.as_ref().ok_or_else(|| JsError::new("not an update file"))?;
+        let r = ffw::radio_by_id(model).ok_or_else(|| JsError::new(&format!("radio {model}: not one this Console knows")))?;
+        let plan = f.plan(r.slug, language.as_deref(), flash).map_err(|p| JsError::new(&p.join("\n")))?;
+        self.steps = ffw::write_plan(&plan.parts, plan.layout).map_err(|e| JsError::new(&e))?;
+        self.parts = plan.parts.clone();
+        self.plan = Some(plan);
+        Ok(())
+    }
+    /// UPD-35: another language pack (or none: English alone) for the same radio. Throws when its entry hasn't it.
+    pub fn choose_language(&mut self, language: Option<String>) -> Result<(), JsError> {
+        let id = self.plan.as_ref().and_then(|p| ffw::radio(&p.model)).map(|r| r.id).ok_or_else(|| JsError::new("not an update file"))?;
+        self.replan(id, language, None)
+    }
+    /// The option code of the language pack the radio holds, from its language region's first 32 bytes (the same
+    /// body length and CRC as one of this radio's packs); undefined when it is none of them.
+    pub fn language_of(&self, header: &[u8]) -> Option<String> {
+        let (f, p) = (self.f.as_ref()?, self.plan.as_ref()?);
+        f.language_of(&p.model, header)
     }
     /// ACARS-6.1 (decision 495): the airline list's CSV (data.ferritefw.dev's) packed, as one part to write the way
     /// an update's parts go (then the stamp). Throws when the list doesn't read.
     pub fn airlines(csv: &str) -> Result<FfwFile, JsError> {
-        let (f, steps) = airlines::update(csv).map_err(|e| JsError::new(&e))?;
-        Ok(FfwFile { f, steps })
+        let (parts, steps) = airlines::update(csv).map_err(|e| JsError::new(&e))?;
+        Ok(FfwFile { f: None, plan: None, parts, steps })
     }
     /// The first part's first `n` bytes (the airline table's header, to compare with the radio's).
     pub fn head(&self, n: usize) -> Vec<u8> {
-        self.f.parts.first().map_or(Vec::new(), |p| p.data[..n.min(p.data.len())].to_vec())
+        self.parts.first().map_or(Vec::new(), |p| p.data[..n.min(p.data.len())].to_vec())
     }
-    /// `{version, build, kind, layout, signed, parts: [{file, addr, size}]}`.
+    /// `{format, version, release, signed, build, kind, layout, model, ui, mcu: {file, type, size}, parts: [{file,
+    /// addr, size}], language, languages: [{option, name}], models: [{model, name, build, kind, layout, min_flash, ui,
+    /// mcu, mcu_size, parts: [{part, file, addr, size, shared}], languages}], shared: [files]}`: the radio's plan
+    /// first, then every radio in the file. `ui`: the entry's flavour (UPD-37), "" the standard one.
     pub fn summary(&self) -> String {
-        let m = &self.f.manifest;
-        let parts: Vec<_> = self.f.parts.iter().map(|p| serde_json::json!({ "file": p.file, "addr": p.addr, "size": p.data.len() })).collect();
-        json(&serde_json::json!({ "version": m.version, "build": m.build, "kind": m.kind, "layout": m.layout, "signed": self.f.signed, "parts": parts }))
+        let parts: Vec<_> = self.parts.iter().map(|p| serde_json::json!({ "file": p.file, "addr": p.addr, "size": p.data.len() })).collect();
+        let (Some(f), Some(p)) = (self.f.as_ref(), self.plan.as_ref()) else {
+            return json(&serde_json::json!({ "version": "", "build": "", "kind": "airlines", "layout": 3, "signed": null, "ui": "", "parts": parts, "models": [], "shared": [], "languages": [] }));
+        };
+        let shared = f.shared();
+        let size = |n: &str| f.files.get(n).map_or(0, Vec::len);
+        let models: Vec<_> = f
+            .models
+            .iter()
+            .map(|e| {
+                let parts: Vec<_> = e.parts.iter().map(|r| serde_json::json!({ "part": r.part, "file": r.file, "addr": r.addr, "size": size(&r.file), "shared": shared.contains(&r.file) })).collect();
+                let langs: Vec<_> = e.languages.iter().map(|o| serde_json::json!({ "option": o.option, "name": o.name })).collect();
+                serde_json::json!({ "model": e.model, "name": ffw::radio(&e.model).map(|r| r.name), "build": e.build, "kind": e.kind, "layout": e.layout,
+                    "min_flash": e.min_flash, "ui": e.ui, "mcu": e.mcu, "mcu_size": size(&e.mcu), "parts": parts, "languages": langs })
+            })
+            .collect();
+        let langs: Vec<_> = f.entry(&p.model).map(|e| e.languages.iter().map(|o| serde_json::json!({ "option": o.option, "name": o.name })).collect()).unwrap_or_default();
+        json(&serde_json::json!({
+            "format": f.format, "version": f.version, "release": f.release, "signed": f.signed,
+            "build": p.build, "kind": p.kind, "layout": p.layout, "model": p.model, "ui": f.flavour(&p.model).unwrap_or_default(),
+            "mcu": { "file": p.mcu_file, "type": p.mcu_type, "size": p.mcu.len() },
+            "parts": parts, "language": p.language, "languages": langs, "models": models, "shared": shared,
+        }))
     }
-    /// The MCU image (`firmware.btf`), for the usual checks and the bootloader.
+    /// The radio's MCU image as the file carries it: a `.btf` (the RT-950 Pro's) or a `.binX` (the RM-08's).
+    pub fn mcu(&self) -> Vec<u8> {
+        self.plan.as_ref().map_or(Vec::new(), |p| p.mcu.clone())
+    }
+    /// ".btf" or ".binX".
+    pub fn mcu_type(&self) -> String {
+        self.plan.as_ref().map_or(String::new(), |p| p.mcu_type.into())
+    }
+    /// The MCU image when it is a `.btf` (the RT-950 Pro's bootloader), for the usual checks; empty otherwise.
     pub fn btf(&self) -> Vec<u8> {
-        self.f.btf.clone()
+        self.plan.as_ref().filter(|p| p.mcu_type == ".btf").map_or(Vec::new(), |p| p.mcu.clone())
     }
-    /// The parts' raw writes: their number; then each one's kind ("erase", "program", "crc", "stamp"), message,
-    /// payload, a CRC's expected answer (-1 for the others) and the part it belongs to.
+    /// The parts' raw writes: their number; then each one's kind ("part", "erase", "program", "crc", "stamp"),
+    /// message, payload, a CRC's expected answer (-1 for the others) and the part it belongs to.
     pub fn len(&self) -> usize {
         self.steps.len()
     }
     pub fn is_empty(&self) -> bool {
-        self.f.parts.is_empty()
+        self.parts.is_empty()
     }
     pub fn kind(&self, i: usize) -> String {
         self.steps[i].kind.into()
@@ -1135,7 +1207,18 @@ pub fn restore_start(rest: &[u8]) -> String {
     json(&install::parse_start(rest))
 }
 
-/// The way back's requests (BACKUP-7): never calibration or the update area.
+fn restore_start_of(start: &str) -> Result<install::RestoreStart, JsError> {
+    let v: serde_json::Value = serde_json::from_str(start).map_err(|e| JsError::new(&e.to_string()))?;
+    let ranges = v["ranges"].as_array().map(|a| a.iter().filter_map(|r| Some((r[0].as_u64()? as u32, r[1].as_u64()? as u32))).collect());
+    Ok(install::RestoreStart {
+        chip: v["chip"].as_u64().unwrap_or(0) as u32,
+        cal_crc32: v["cal_crc32"].as_u64().unwrap_or(0) as u32,
+        ranges: ranges.unwrap_or_default(),
+        uid: v["uid"].as_str().map(String::from),
+    })
+}
+
+/// The way back's requests (BACKUP-7): never calibration, the bootloader's fonts or the update area.
 #[wasm_bindgen]
 pub struct RestorePlan(install::RestorePlan);
 
@@ -1150,18 +1233,14 @@ impl RestorePlan {
         backup_uid: Option<String>,
         confirmed: Option<String>,
     ) -> Result<RestorePlan, JsError> {
-        let v: serde_json::Value = serde_json::from_str(start).map_err(|e| JsError::new(&e.to_string()))?;
-        let ranges = v["ranges"]
-            .as_array()
-            .map(|a| a.iter().filter_map(|r| Some((r[0].as_u64()? as u32, r[1].as_u64()? as u32))).collect());
-        let s = install::RestoreStart {
-            chip: v["chip"].as_u64().unwrap_or(0) as u32,
-            cal_crc32: v["cal_crc32"].as_u64().unwrap_or(0) as u32,
-            ranges: ranges.unwrap_or_default(),
-            uid: v["uid"].as_str().map(String::from),
-        };
+        let s = restore_start_of(start)?;
         let id = install::BackupId { uid: backup_uid, confirmed };
         Ok(RestorePlan(install::restore_plan(backup, &s, &id)))
+    }
+    /// BACKUP-2.2, BACKUP-16.5 (the RM-08's restorer): erase Ferrite's own data inside `start`'s ranges, each
+    /// range read back blank; never calibration, the bootloader's fonts or the update area.
+    pub fn erase(start: &str) -> Result<RestorePlan, JsError> {
+        Ok(RestorePlan(rm08install::erase_plan(&restore_start_of(start)?)))
     }
     /// `{ranges, bytes, problems, ops, confirm_uid}` (the op count; the radio's ID to type, when asked).
     pub fn summary(&self) -> String {
@@ -1641,4 +1720,235 @@ pub fn wmm_declination(lat: f64, lon: f64, unix: f64) -> i32 {
 #[wasm_bindgen]
 pub fn library_slot_tune(slot: u8, hz: f64, mode: &str, tx_tone: &str, rx_tone: &str, shift_hz: f64) -> Result<Vec<u8>, String> {
     library::slot_tune(slot, hz as u64, mode, tx_tone, rx_tone, shift_hz as i64)
+}
+
+// ---- The RM-08's USB link (core usbhid.rs, rm08stock.rs, binx.rs) ----
+
+/// `{vid, pid, report_id, report_len, max_data}`: the RM-08's HID identity and report size.
+#[wasm_bindgen]
+pub fn usb_ids() -> String {
+    use ferrite_console_core::usbhid as u;
+    json(&serde_json::json!({ "vid": u::VID, "pid": u::PID, "report_id": u::REPORT_ID, "report_len": u::REPORT_LEN, "max_data": u::MAX_DATA }))
+}
+
+/// The console pipe over HID reports: the link's bytes in 0xF0 / 'c' reports, a lost report seen by its count.
+#[wasm_bindgen]
+pub struct HidPipe {
+    pipe: usbhid::Pipe,
+    kind: u8,
+    lost: u16,
+    status: u8,
+}
+
+#[wasm_bindgen]
+impl HidPipe {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> HidPipe {
+        HidPipe { pipe: usbhid::Pipe::new(), kind: 0, lost: 0, status: 0 }
+    }
+    /// The handshake report (64 bytes); both counts start again.
+    pub fn hello(&mut self) -> Vec<u8> {
+        self.pipe.firmware = None;
+        self.pipe.hello().to_vec()
+    }
+    /// The reports for `bytes`, 64 bytes each, back to back.
+    pub fn write(&mut self, bytes: &[u8]) -> Vec<u8> {
+        self.pipe.write(bytes).concat()
+    }
+    /// A report from the radio: its console bytes (empty for anything else; then `kind()` says what it was:
+    /// 0 bytes, 1 the handshake's answer (`firmware()`), 2 a status (`status()`), 3 not a valid report).
+    pub fn read(&mut self, report: &[u8]) -> Vec<u8> {
+        self.lost = 0;
+        match self.pipe.read(report) {
+            usbhid::Got::Bytes { data, lost } => {
+                self.kind = 0;
+                self.lost = lost;
+                data
+            }
+            usbhid::Got::Hello(_) => {
+                self.kind = 1;
+                Vec::new()
+            }
+            usbhid::Got::Status { status, .. } => {
+                self.kind = 2;
+                self.status = status;
+                Vec::new()
+            }
+            usbhid::Got::Bad(_) => {
+                self.kind = 3;
+                Vec::new()
+            }
+        }
+    }
+    pub fn kind(&self) -> u8 {
+        self.kind
+    }
+    /// Reports from the radio missing before the last one read.
+    pub fn lost(&self) -> u16 {
+        self.lost
+    }
+    pub fn status(&self) -> u8 {
+        self.status
+    }
+    /// "ferrite", "stock", "other", or "" before the handshake's answer.
+    pub fn firmware(&self) -> String {
+        match self.pipe.firmware {
+            Some(usbhid::Firmware::Ferrite) => "ferrite",
+            Some(usbhid::Firmware::Stock) => "stock",
+            Some(usbhid::Firmware::Other) => "other",
+            None => "",
+        }
+        .into()
+    }
+    /// `{lost_in, bad_in, refused}` so far.
+    pub fn counts(&self) -> String {
+        json(&serde_json::json!({ "lost_in": self.pipe.lost_in, "bad_in": self.pipe.bad_in, "refused": self.pipe.refused }))
+    }
+}
+
+impl Default for HidPipe {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+enum Rm08Job {
+    Flash(rm08stock::Flasher),
+    Enter(rm08stock::EnterBootloader),
+    Backup(rm08stock::Backup),
+    Leave(rm08stock::LeaveCps),
+}
+
+/// One of the RM-08's stock-side jobs, without I/O: each call returns the next step as JSON
+/// (`{step: "send", report: [64], wait_ms}`, `{step: "wait"}`, `{step: "done"}`, `{step: "failed", why}`).
+#[wasm_bindgen]
+pub struct Rm08Task(Rm08Job);
+
+#[wasm_bindgen]
+impl Rm08Task {
+    /// A `.binX` to the bootloader; throws why a file isn't an RM-08 image.
+    pub fn flash(binx_file: &[u8]) -> Result<Rm08Task, JsError> {
+        rm08stock::Flasher::new(binx_file).map(|f| Rm08Task(Rm08Job::Flash(f))).map_err(|p| JsError::new(&p.join("; ")))
+    }
+    /// 'U': the radio (stock or Ferrite) into its bootloader.
+    pub fn enter_bootloader() -> Rm08Task {
+        Rm08Task(Rm08Job::Enter(rm08stock::EnterBootloader::new()))
+    }
+    /// Stock's app back out of its CPS mode after a handshake (version, session, end: all reads).
+    pub fn leave_cps() -> Rm08Task {
+        Rm08Task(Rm08Job::Leave(rm08stock::LeaveCps::new()))
+    }
+    /// Stock's settings area (SPI flash 0x0000-0xFFFF), read only.
+    pub fn backup() -> Rm08Task {
+        Rm08Task(Rm08Job::Backup(rm08stock::Backup::new()))
+    }
+    pub fn start(&mut self) -> String {
+        json(&match &mut self.0 {
+            Rm08Job::Flash(m) => m.start(),
+            Rm08Job::Enter(m) => m.start(),
+            Rm08Job::Backup(m) => m.start(),
+            Rm08Job::Leave(m) => m.start(),
+        })
+    }
+    pub fn reply(&mut self, report: &[u8]) -> String {
+        let r = usbhid::normalise(report);
+        json(&match &mut self.0 {
+            Rm08Job::Flash(m) => m.reply(&r),
+            Rm08Job::Enter(m) => m.reply(&r),
+            Rm08Job::Backup(m) => m.reply(&r),
+            Rm08Job::Leave(m) => m.reply(&r),
+        })
+    }
+    pub fn timeout(&mut self) -> String {
+        json(&match &mut self.0 {
+            Rm08Job::Flash(m) => m.timeout(),
+            Rm08Job::Enter(m) => m.timeout(),
+            Rm08Job::Backup(m) => m.timeout(),
+            Rm08Job::Leave(m) => m.timeout(),
+        })
+    }
+    /// `[done, total]`: packets for the flash, bytes for the backup.
+    pub fn progress(&self) -> Vec<u32> {
+        match &self.0 {
+            Rm08Job::Flash(m) => vec![m.done() as u32, m.packets() as u32],
+            Rm08Job::Enter(_) => vec![0, 0],
+            Rm08Job::Backup(m) => vec![m.done() as u32, rm08stock::BACKUP_END],
+            Rm08Job::Leave(_) => vec![0, 0],
+        }
+    }
+    /// 'U' only: the handshake went unanswered (the bootloader already, most likely).
+    pub fn silent(&self) -> bool {
+        matches!(&self.0, Rm08Job::Enter(m) if m.silent)
+    }
+    /// The backup's 64 KB once done.
+    pub fn backup_data(&self) -> Option<Vec<u8>> {
+        match &self.0 {
+            Rm08Job::Backup(m) => m.data().map(|d| d.to_vec()),
+            _ => None,
+        }
+    }
+    /// The backup's `.json` (version, the 'F' block, SHA-256, the windows that are RAM, not flash).
+    pub fn backup_info(&self) -> String {
+        match &self.0 {
+            Rm08Job::Backup(m) => serde_json::to_string_pretty(&m.info()).unwrap_or_default(),
+            _ => "null".into(),
+        }
+    }
+}
+
+/// Why a `.binX` can't go to an RM-08 (JSON list; empty when it can).
+#[wasm_bindgen]
+pub fn binx_problems(data: &[u8]) -> String {
+    json(&binx::problems(data))
+}
+
+/// A flat Ferrite image (load 0x08004000) as a `.binX`.
+#[wasm_bindgen]
+pub fn binx_pack(raw: &[u8]) -> Result<Vec<u8>, JsError> {
+    binx::pack(raw).map_err(|p| JsError::new(&p.join("; ")))
+}
+
+/// A `.binX`'s image, checked first.
+#[wasm_bindgen]
+pub fn binx_decode(data: &[u8]) -> Result<Vec<u8>, JsError> {
+    binx::decode(data).map_err(|p| JsError::new(&p.join("; ")))
+}
+
+// The RM-08's whole-chip backup, install and way back over USB (`ferrite_console_core::rm08install`, BACKUP-16).
+
+/// What a `.binX` holds: "reader", "restorer", "image", or "" when it isn't an RM-08 file.
+#[wasm_bindgen]
+pub fn rm08_image_kind(file: &[u8]) -> String {
+    rm08install::image_kind(file).into()
+}
+
+/// `sys`'s MCU flash size in bytes, or undefined.
+#[wasm_bindgen]
+pub fn rm08_sys_flash(line: &str) -> Option<u32> {
+    rm08install::sys_flash(line)
+}
+
+/// The `mdump` command for `n` bytes at `addr`.
+#[wasm_bindgen]
+pub fn rm08_mdump_command(addr: u32, n: u32) -> String {
+    rm08install::mdump_command(addr, n)
+}
+
+/// One MCU chunk from `mdump`'s answer (every line checked, `dump: end` seen), or undefined.
+#[wasm_bindgen]
+pub fn rm08_parse_mcu_chunk(text: &str, addr: u32, n: u32) -> Option<Vec<u8>> {
+    rm08install::parse_mcu_chunk(text, addr, n)
+}
+
+/// BACKUP-16.2 (`rm08.py stock-image`): stock's app from Radtel's `.binX` with its icons from the backup's MCU dump,
+/// as a `.binX` for the bootloader; never a byte below 0x08004000. Throws when the dump isn't of this stock.
+#[wasm_bindgen]
+pub fn rm08_stock_binx(stock: &[u8], mcu: &[u8]) -> Result<Vec<u8>, JsError> {
+    binx::stock_binx(stock, mcu).map(|(b, _)| b).map_err(|e| JsError::new(&e))
+}
+
+/// What [`rm08_stock_binx`] puts together, one note a line (JSON list).
+#[wasm_bindgen]
+pub fn rm08_stock_notes(stock: &[u8], mcu: &[u8]) -> String {
+    json(&binx::stock_image(stock, mcu).map(|(_, n)| n).unwrap_or_default())
 }

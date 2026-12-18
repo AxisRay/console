@@ -26,7 +26,7 @@
 //!   factory's same data on both), so its CRC is only a check against a blank or damaged file.
 
 use crate::firmware::{self, check_image, pack, unpack, Update, APP_BASE, APP_MAX, BOOT_MAX, FERRITE_MARK};
-use ferrite_core::layout::{CALIBRATION, LAYOUT_HEADER, MIGRATE_MARK, UPDATE_AREA, V2_HEADER, WRITABLE};
+use ferrite_core::layout::{BOOT_FONTS, CALIBRATION, LAYOUT_HEADER, MIGRATE_MARK, UPDATE_AREA, V2_HEADER, WRITABLE};
 use ferrite_store::store::{HEADER_MAGIC, MARK_LEN, MARK_MAGIC};
 use ferrite_core::sha256::sha256;
 use serde::Serialize;
@@ -53,7 +53,7 @@ pub fn sha256_hex(b: &[u8]) -> String {
     hex(&sha256(b))
 }
 
-fn hex(b: &[u8]) -> String {
+pub fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
@@ -210,6 +210,11 @@ const UID_DIGITS: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// it isn't one.
 pub fn uid_key(s: &str) -> Option<String> {
     let k: String = s.chars().filter(|c| !c.is_whitespace() && *c != '-').map(|c| c.to_ascii_uppercase()).collect();
+    // the reader's `sys` form, 24 hex digits (Ferrite's tools/rm08.py writes it in a .fbin): the same ID
+    if k.len() == 24 && k.bytes().all(|c| c.is_ascii_hexdigit()) {
+        let w = parse_uid(&format!(" uid {k}"))?;
+        return uid_key(&uid_text(w));
+    }
     (k.len() == 20 && k.bytes().all(|c| UID_DIGITS.contains(&c))).then_some(k)
 }
 
@@ -903,11 +908,12 @@ pub fn ferrite_update(btf: &[u8], patch: Option<&[u8]>) -> Result<(Update, Optio
 
 // ---- back to stock (STOCK_RESTORE) ----
 
-/// Whether any of `len` bytes at `addr` is calibration or the update area: never written by Console.
+/// Whether any of `len` bytes at `addr` is calibration, the stock bootloader's fonts or the update area: never
+/// written by Console (BACKUP-16.2, the restorer's NEVER).
 pub fn never_written(addr: u32, len: u32) -> bool {
     let end = addr as u64 + len as u64;
     let hit = |r: &core::ops::Range<u32>| (addr as u64) < r.end as u64 && (r.start as u64) < end;
-    hit(&CALIBRATION) || hit(&UPDATE_AREA) || end > u32::MAX as u64
+    hit(&CALIBRATION) || hit(&BOOT_FONTS) || hit(&UPDATE_AREA) || end > u32::MAX as u64
 }
 
 /// The radio's `START` answer: chip size, calibration CRC-32, its ranges, then the MCU's unique ID (decision 263;
@@ -963,7 +969,7 @@ pub struct RestorePlan {
     pub confirm_uid: Option<String>,
 }
 
-fn op(kind: &'static str, code: u8, addr: u32, len: u32, data: &[u8], expect: Option<u32>) -> RestoreOp {
+pub(crate) fn op(kind: &'static str, code: u8, addr: u32, len: u32, data: &[u8], expect: Option<u32>) -> RestoreOp {
     let mut payload = vec![code];
     payload.extend_from_slice(&addr.to_le_bytes());
     if kind == "crc" {
@@ -1062,6 +1068,14 @@ pub fn restore_payload(code: u8) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    /// A .fbin from Ferrite's tools/rm08.py names the radio by the reader's 24 hex digits; Console's by About's
+    /// 20: the same radio either way (the RM-08 on the bench, Dec 13, 2026).
+    #[test]
+    fn uid_in_the_readers_hex_is_the_same_id() {
+        assert_eq!(uid_key("F53824691411441D23891640").as_deref(), Some("D4J3HX8X8G8H8G0PH4HG"));
+        assert_eq!(uid_key("D4J3H X8X8G 8H8G0 PH4HG").as_deref(), Some("D4J3HX8X8G8H8G0PH4HG"));
+    }
+
     use super::*;
     use crate::firmware::{MODEL_OFF, MODEL_OFF_BOOT, MODEL_TAG};
 

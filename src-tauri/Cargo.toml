@@ -21,6 +21,8 @@ serde_json.workspace = true
 # The same core the web build runs as wasm: its link timing (BLE pieces and pacing, the cable rate).
 ferrite-console-core.workspace = true
 serialport = "4"
+# The RM-08's USB link (HID reports, 2E3C:5745): hid.rs. Linux: hidraw through libudev (libudev-dev to build).
+hidapi = "2"
 btleplug = "0.11"
 futures = "0.3"
 uuid = "1"
@@ -29,6 +31,8 @@ rfd = { version = "0.15", default-features = false, features = ["tokio"] }
 tokio = { version = "1", features = ["sync", "time", "rt"] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+mdns-sd = { version = "0.23", default-features = false }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 # rfd needs a backend on Linux: GTK 3, which the webview (WebKitGTK) already brings.
 [target.'cfg(target_os = "linux")'.dependencies]

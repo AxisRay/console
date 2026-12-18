@@ -1,4 +1,12 @@
 <script lang="ts">
+  import RadioPick from "../components/RadioPick.svelte";
+  import { radioPick } from "../radiopick.svelte";
+  import { RM08_BUILD } from "../rm08build";
+  import NotOnThisRadio from "../components/NotOnThisRadio.svelte";
+  import Rm08Start from "../components/Rm08Start.svelte";
+  import { radio as rm08Radio } from "../radio.svelte";
+  import { RM08 } from "../core";
+  import { rm08install } from "../rm08install.svelte";
   // Firmware › Back to stock: Ferrite off a radio (BACKUP-7, BACKUP-8, decision 263). The flow is install.svelte.ts's
   // restore (the backup into Ferrite's own ranges over the link, never calibration or the update area, then the
   // owner's stock .BTF through the bootloader); the plan and the ID checks are the core's.
@@ -31,6 +39,18 @@
   const left = $derived(eta.left(I.done, I.total));
 </script>
 
+<RadioPick busy={I.running || I.connected || I.restoreStep !== "idle"} />
+<!-- the page's own steps: once a radio is picked (or connected), and not a locked one; always while its job has
+     started (the pick never hides a running backup, its save, an install or an update) -->
+{#if radioPick.ready || I.running || I.connected || I.restoreStep !== "idle"}
+{#if RM08_BUILD && (rm08Radio.shownModel?.id === RM08 || (!rm08Radio.shownModel && !rm08Radio.cableSession && (rm08install.holds || rm08install.chosen)))}
+<Rm08Start kind="restore" />
+{:else}
+<NotOnThisRadio
+  can={(m) => m.install}
+  why={(m) =>
+    `This page writes your backup and the stock firmware through the RT-950 Pro's bootloader on the programming cable. The ${m.name} goes back to stock with Radtel's own .binX for it (Console doesn't include stock firmware) through the Firmware page's update. Its stock settings stay in the radio: Ferrite on the ${m.name} doesn't write them.`}
+  go={{ href: "#/firmware", text: "Firmware" }}>
 <div class="page">
   <section class="card" aria-label="Back to stock">
     <h1>Back to stock</h1>
@@ -154,6 +174,9 @@
     {/if}
   </section>
 </div>
+</NotOnThisRadio>
+{/if}
+{/if}
 
 <style>
   .page {

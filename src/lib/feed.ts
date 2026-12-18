@@ -7,7 +7,10 @@ export type Feed = {
   format: "ferrite-feed-1";
   // `notes` (UPD-25.2, console#42): the recent releases' notes, newest first; optional, so a feed without them (and a
   // Console that doesn't know them) still works. Checked by notes.ts's feedNotes, not here.
-  ferrite: { version: string; protocol: number; file: string; url: string; sha256: string; notes?: unknown };
+  // `flavours` (UPD-37): one release file per other flavour, `{ "<slug>": { file, url, sha256, models?, version? } }`;
+  // optional, and a bad entry is left out (flavours.ts feedReleases), never the feed. `models`: the radios the standard
+  // file has entries for. A Console that doesn't know them ignores both.
+  ferrite: { version: string; protocol: number; file: string; url: string; sha256: string; notes?: unknown; flavours?: unknown; models?: unknown };
   console: { version: string };
 };
 

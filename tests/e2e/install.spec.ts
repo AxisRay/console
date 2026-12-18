@@ -8,9 +8,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { allowUnsigned, expect, onRadio, resetFake, shot, test } from "./helpers";
+import { allowUnsigned, expect, noPick, onRadio, resetFake, shot, test } from "./helpers";
+import { ferriteDir } from "./procs";
 
 test.skip(onRadio(), "the fakes run on the simulator only");
 test.setTimeout(150_000);
@@ -161,6 +161,26 @@ async function backUp(page: Page) {
   await expect(wizard(page).getByRole("button", { name: "Save the backup…" })).toBeVisible({ timeout: 90_000 });
 }
 
+test("install: the backup finishes and its save step shows by itself; the radio pick never takes over mid-job", async ({ page }) => {
+  // Alex, Dec 17, 2026 (a real RT-950 Pro): the save step stayed hidden behind the radio cards until he clicked the
+  // RT-950 Pro again. Here no radio is kept (a link straight to #install), the radio drops into the bootloader for
+  // the read, and nothing but the wizard's own buttons is clicked.
+  const flashPath = join(dir(), "flash.bin");
+  writeFileSync(flashPath, chip());
+  setMode({ flash: flashPath });
+  await noPick(page);
+  await serveRelease(page);
+  await open(page);
+  const cards = page.locator('[data-k="radio-pick"]');
+  await expect(cards).toHaveCount(0);
+  await wizard(page).getByRole("button", { name: "Back up the radio" }).click();
+  await expect(cards).toHaveCount(0); // a job started: the RT-950 Pro is the radio
+  await expect(page.locator('[data-k="radio-header"]')).toHaveAttribute("data-slug", "rt950");
+  await expect(wizard(page).getByRole("button", { name: "Save the backup…" })).toBeVisible({ timeout: 90_000 });
+  await expect(cards).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("ferrite-console-radio"))).toBe("rt950");
+});
+
 /** A REBOOT through the worker's bridge, as firmware.spec's update sends one (LINK-24); the bridge remembers it. */
 async function rebootThroughBridge() {
   const body = [0x21, 1]; // REBOOT, seq 1
@@ -261,7 +281,7 @@ test("install: back up, save, install; no SSB file asked for", async ({ page }, 
 
 /** An unsigned .ffw for the feed (firmware.spec's: ferrite's tools/ffw.py packs the image and a text part). */
 function feedFfw(btf: Buffer): Buffer {
-  const ferrite = fileURLToPath(new URL("../../../ferrite", import.meta.url));
+  const ferrite = ferriteDir;
   const d = mkdtempSync(join(tmpdir(), "ferrite-feed-"));
   const body = Buffer.from("\x01\x00\x00\x00\x08\x00\x00\x02hi", "latin1");
   const h = Buffer.alloc(32);
@@ -353,6 +373,47 @@ test("install: no bundled release and the feed offline: said, a file still works
   await page.route("https://ferritefw.dev/releases/**", (route: Route) => route.abort());
   await open(page);
   await expect(page.getByText("couldn't get the Ferrite release from ferritefw.dev").first()).toBeAttached();
+});
+
+test("install: UPD-37 the flavours as cards with their pictures, Standard chosen; picking another chooses it", async ({ page }) => {
+  await page.route("**/firmware/**", (route: Route) => {
+    const name = route.request().url().split("/firmware/")[1].split("?")[0];
+    if (name === "manifest.json")
+      return route.fulfill({
+        json: {
+          ferrite: { version: "v9.8.7", file: "ferrite-test.btf", sha256: sha(ferriteBtf), models: ["rt950", "rm08"] },
+          flavours: { xl: { version: "v9.8.7", file: "xl-test.btf", sha256: sha(ferriteBtf), models: ["rt950"] } },
+          reader: { version: "reader", file: "reader-test.btf", sha256: sha(readerBtf) },
+        },
+      });
+    const b = ({ "ferrite-test.btf": ferriteBtf, "xl-test.btf": ferriteBtf, "reader-test.btf": readerBtf } as Record<string, Buffer>)[name];
+    return b ? route.fulfill({ body: b, contentType: "application/octet-stream" }) : route.fulfill({ status: 404 });
+  });
+  await page.route("https://ferritefw.dev/releases/**", (route: Route) => route.abort());
+  await page.goto(`/?bridge=${encodeURIComponent(process.env.FERRITE_E2E_BRIDGE!)}#/install`);
+  await page.getByRole("button", { name: "Look around without a radio" }).click();
+  const cards = page.locator('[data-k="flavour-card"]');
+  await expect(cards.locator('[data-k="flavour-name"]')).toHaveText(["Standard", "Ferrite XL"]);
+  await expect(cards.nth(1).locator('[data-k="flavour-text"]')).toContainText("16 px");
+  // each card's three pictures load: the radio with its home screen in that flavour (src/assets/radios/), then its
+  // home screen and a settings menu (240x320)
+  for (const img of await cards.locator("img").all()) {
+    await img.scrollIntoViewIfNeeded();
+    const radio = await img.evaluate((i: HTMLImageElement) => i.classList.contains("radio"));
+    await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBe(radio ? 352 : 240);
+  }
+  await expect(cards.locator("img.radio")).toHaveCount(2);
+  await expect(cards.locator("img.screen")).toHaveCount(4);
+  await expect(cards.nth(0).locator("input")).toBeChecked();
+  await expect(page.getByRole("button", { name: "Start install (Standard)…" })).toBeVisible();
+  await cards.nth(1).click();
+  await expect(cards.nth(1).locator("input")).toBeChecked();
+  await expect(cards.nth(1)).toContainText("Chosen");
+  await expect(page.getByRole("button", { name: "Start install (Ferrite XL)…" })).toBeVisible();
+  // one column on a narrow window
+  await page.setViewportSize({ width: 400, height: 900 });
+  const [a, b] = [await cards.nth(0).boundingBox(), await cards.nth(1).boundingBox()];
+  expect(b!.y).toBeGreaterThan(a!.y + a!.height - 1);
 });
 
 test("install: a refused reader says why on Back up before it is pressed (console#102)", async ({ page }) => {

@@ -7,9 +7,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { crc32 } from "../../src/lib/zip";
 import { allowUnsigned, closeWelcome, connect, disconnect, expect, onRadio, resetFake, openConsole, shot, test } from "./helpers";
+import { ferriteDir } from "./procs";
 
 // The worker's bridge sets the mode file once its fixture has run, so it is read when a test runs.
 const modeFile = () => process.env.FERRITE_E2E_FAKEBOOT ?? "";
@@ -45,7 +45,7 @@ function testBtf(kb = 24, opts: { ferrite?: boolean; tag?: boolean } = {}): Buff
 
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
-const ferrite = fileURLToPath(new URL("../../../ferrite", import.meta.url));
+const ferrite = ferriteDir;
 
 /** An SPI part as ferrite-core's `part` writes it: its 32-byte header (magic, format 1, the build ID, length, CRC). */
 function part(magic: string, body: Buffer, build: string): Buffer {
@@ -193,6 +193,45 @@ test("firmware: a radio older than the bundled release gets a link to Update in 
   await connect(page);
   await expect(page.locator(".strip")).toBeVisible();
   await expect(link).toHaveCount(0);
+});
+
+test("firmware: UPD-37 flavours: Update keeps the radio's flavour, another behind Change flavour (cards), which says it switches; the bar compares the radio's own flavour", async ({ page }) => {
+  setMode({});
+  // the standard release older than the simulator's Ferrite, Ferrite XL's newer: the bar says nothing (the radio runs the standard flavour)
+  await page.route("**/firmware/manifest.json*", (route) =>
+    route.fulfill({
+      json: {
+        ferrite: { version: "v0.0.1", file: "std.ffw", sha256: "00", models: ["rt950", "rm08"] },
+        flavours: { xl: { version: "v9.8.7", file: "xl.ffw", sha256: "00", models: ["rt950"] } },
+      },
+    }),
+  );
+  await openConsole(page, "firmware");
+  await connect(page);
+  await expect(page.locator(".strip")).toBeVisible();
+  await expect(page.locator('[data-k="newer"]')).toHaveCount(0);
+  // locked to the radio's flavour: no cards until asked
+  await expect(page.locator('[data-k="latest"]')).toHaveText("v0.0.1");
+  await expect(page.locator('[data-k="flavour-grid"]')).toHaveCount(0);
+  await expect(page.locator('[data-k="flavour-switch"]')).toHaveCount(0);
+  await expect(page.locator('[data-k="flavour-now"]')).toHaveText(/Standard\s*· stays Standard/); // said for the standard flavour too
+  await expect(page.locator('[data-k="flavour-change"]')).toContainText("Ferrite XL");
+  await expect(page.locator('[data-k="flavour-change"]')).toContainText("Early access");
+  await page.locator('[data-k="flavour-change"]').click();
+  const cards = page.locator('[data-k="flavour-card"]');
+  await expect(cards.locator('[data-k="flavour-name"]')).toHaveText(["Standard", "Ferrite XL"]);
+  await expect(cards.nth(0)).toContainText("On your radio");
+  await expect(cards.nth(0).locator("input")).toBeChecked();
+  await expect(cards.nth(1).locator("img")).toHaveCount(3); // the radio, its home screen, a settings menu (as Install's)
+  await cards.nth(1).click();
+  await expect(page.locator('[data-k="flavour-switch"]')).toHaveText("This switches your radio to Ferrite XL. Your channels and settings stay.");
+  await expect(page.locator('[data-k="latest"]')).toHaveText("v9.8.7 (Ferrite XL)");
+  await expect(page.locator('[data-k="flavour-now"]')).toHaveText(/Standard\s*→\s*Ferrite XL/);
+  await page.locator('[data-k="flavour-keep"]', { hasText: "Keep Standard" }).click();
+  await expect(page.locator('[data-k="flavour-grid"]')).toHaveCount(0);
+  await expect(page.locator('[data-k="flavour-switch"]')).toHaveCount(0);
+  await expect(page.locator('[data-k="latest"]')).toHaveText("v0.0.1");
+  await expect(page.locator('[data-k="flavour-change"]')).toBeVisible();
 });
 
 test("firmware: the bundled release, checked by its SHA-256 (Ferrite to the next from the browser)", async ({ page }) => {

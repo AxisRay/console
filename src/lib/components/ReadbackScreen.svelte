@@ -1,16 +1,21 @@
 <script lang="ts">
-  // The radio's 240 x 320 portrait screen, drawn from the UI readback (LINK-19): a close look-alike of ferrite's
+  // The radio's screen (the RT-950 Pro's 240 x 320 portrait, the RM-08's 320 x 240 landscape), drawn from the UI readback (LINK-19): a close look-alike of ferrite's
   // screens (home's cards, lists, help, toasts, the hint bar), not pixel-identical. The pixel mirror (SCREEN) gets
   // its own source (PixelScreen.svelte); this one stays as the fallback and for Bluetooth.
   import type { Kv, ScreenItem, Ui, UiLine } from "../core";
   import { PALETTE, screenPalette } from "../core";
+  import { FLAVOURS } from "../flavours";
 
-  let { ui }: { ui: Ui } = $props();
+  // The screen's size in pixels as the radio is used (the connected radio's model; the RT-950 Pro's by default).
+  // `flavour` (LINK-35.3, HELLO's): a flavour's own text sizes and bar heights (flavours.ts `screen`: Ferrite XL's
+  // 16 px text), so a screen sent as drawn has its text at the radio's size; the rest stays the standard look-alike.
+  let { ui, w = 240, h = 320, flavour = "" }: { ui: Ui; w?: number; h?: number; flavour?: string } = $props();
 
-  const W = 240;
-  const H = 320;
-  const BAR = 20;
-  const HINTS = 22;
+  const W = $derived(w);
+  const H = $derived(h);
+  const look = $derived(FLAVOURS[flavour]?.screen);
+  const BAR = $derived(look?.bar ?? 20);
+  const HINTS = $derived(look?.hints ?? 22);
   const ROW = 22;
 
   const s = (v: unknown) => (v === undefined || v === null ? "" : String(v));
@@ -21,6 +26,9 @@
   const title = $derived(ui.screen?.title || (ui.screen?.id === "Home" ? s(bar.call) : ui.screen?.name) || "");
   const clock = $derived(s(bar.clock) === "-" || !bar.clock ? s(bar.call) : s(bar.clock) + (n(bar.utc) === 1 ? "Z" : ""));
   const battery = $derived(n(bar.battery));
+  // A fixed supply (the RM-08): `supply` (mV) and `tier` (0 normal, 1 amber, 2 red) in place of the battery.
+  const supply = $derived(bar.supply === undefined || bar.supply === "" ? null : n(bar.supply));
+  const tier = $derived(n(bar.tier));
   const dark = $derived(n(ui.state.dark) === 1);
   const cards = $derived(ui.cards);
   const hasCards = $derived(cards.length > 0);
@@ -55,10 +63,18 @@
   // LINK-19.5: a screen sent as drawn (its texts and fills, absolute coordinates) is placed as the radio drew it.
   const items = $derived(ui.items ?? []);
   /** The radio's fonts by id (uistate.rs `font_id`): size in px, weight, family. */
-  const FONTS: [number, number, string][] = [
+  const STANDARD_FONTS: [number, number, string][] = [
     [12, 500, "mono"], [12, 700, "mono"], [15, 700, "mono"], [22, 700, "mono"], [26, 700, "mono"],
     [17, 700, "digits"], [26, 700, "digits"], [28, 700, "digits"], [46, 700, "digits"], [40, 600, "brand"],
   ];
+  // A flavour's text roles (ids 0-2) at its sizes, and its size for a font the readback doesn't name (id 15)
+  const FONTS = $derived.by((): [number, number, string][] => {
+    if (!look) return STANDARD_FONTS;
+    const f = STANDARD_FONTS.map((x) => [...x] as [number, number, string]);
+    for (let i = 0; i < 3; i++) f[i][0] = look.fonts[i];
+    f[15] = [look.fonts[3], 700, "mono"];
+    return f;
+  });
   const family = (f: string) =>
     f === "digits" ? '"Ferrite Mono Tight", "JetBrains Mono", monospace' : f === "brand" ? '"Barlow Semi Condensed", sans-serif' : '"JetBrains Mono", monospace';
   const css565 = (c: number) => `rgb(${((c >> 11) & 31) * 255 / 31 | 0},${((c >> 5) & 63) * 255 / 63 | 0},${(c & 31) * 255 / 31 | 0})`;
@@ -180,9 +196,13 @@
       {#if n(bar.inbox)}<span title="Messages">✉{n(bar.inbox) > 1 ? n(bar.inbox) : ""}</span>{/if}
       {#if bar.gps && bar.gps !== "off"}<span class:dim={bar.gps !== "fix"} title="GPS {bar.gps}">⌖</span>{/if}
       {#if n(bar.bt_on)}<span class="bt" class:on={n(bar.bt) === 1} title={n(bar.bt) ? "Bluetooth connected" : "Bluetooth on"}>ᛒ</span>{/if}
-      <span class="batt" class:low={n(bar.low) === 1} title={`Battery ${battery}%`}>
-        <span class="fill" style:width={`${Math.max(0, Math.min(100, battery))}%`}></span>
-      </span>
+      {#if supply !== null}
+        <span class="volts" class:amber={tier === 1} class:red={tier >= 2} title={`Supply ${(supply / 1000).toFixed(1)} V`} data-k="supply">{(supply / 1000).toFixed(1)}V</span>
+      {:else}
+        <span class="batt" class:low={n(bar.low) === 1} title={`Battery ${battery}%`}>
+          <span class="pct" data-k="battery-pct">{Math.max(0, Math.min(100, battery))}</span>
+        </span>
+      {/if}
     </span>
   </div>
 
@@ -194,7 +214,7 @@
         {/each}
       </div>
     {:else if hasCards}
-      <div class="cards">
+      <div class="cards" class:landscape={W > H}>
         {#each cards as c (c.slot)}
           {@const slot = s(c.slot)}
           {@const st = s(c.state)}
@@ -255,7 +275,9 @@
                   {#if b}<div class="aprsrow"><span class="l">{n(b.stereo) ? "STEREO" : ""}</span><span class="r">SNR {n(b.snr)} dB</span></div>{/if}
                   <div class="aprs sub">{b ? s(b.rds) || "No RDS" : ""}</div>
                 {:else}
-                  <div class="freq" class:withname={!!s(c.name)}>{big}<small>{small}</small></div>
+                  <!-- HOME-19: the channel's distance and direction ("SE 3.1km") right of the frequency, where the radio
+                       sends it (it sends `place` only where its own layout fits it) -->
+                  <div class="freq" class:withname={!!s(c.name)}>{big}<small>{small}</small>{#if s(c.place)}<span class="place" data-k="place">{s(c.place)}</span>{/if}</div>
                   <div class="chips">
                     {#each s(c.lasthit) ? [c.mode, "last " + s(c.lasthit), c.power] : [c.mode, c.tone, c.shift, c.place, c.power] as chip, i (i)}
                       {#if s(chip)}<span class="chip">{s(chip)}</span>{/if}
@@ -288,7 +310,7 @@
                 {/if}
               </div>
               {#if c.kind === "slot"}
-                <div class="chips2">{(s(c.lasthit) ? [s(c.mode), "last " + s(c.lasthit)] : [c.mode, c.tone, c.shift].map(s)).filter(Boolean).join(" ")}</div>
+                <div class="chips2">{(s(c.lasthit) ? [s(c.mode), "last " + s(c.lasthit)] : [c.mode, c.tone, c.shift].map(s)).filter(Boolean).join(" ")}{#if s(c.place)}<span class="place" data-k="place">{s(c.place)}</span>{/if}</div>
               {:else if c.kind === "aprs"}
                 <div class="aprsrow sm"><span class="l">{aprsLine(c)}</span><span class="r" class:warn={c.state === "Muted"}>{aprsPower(c)}</span></div>
               {/if}
@@ -403,30 +425,43 @@
     border-radius: 2px;
     padding: 0 2px;
   }
+  /* SBAR-9.2 (ferrite#571): the charge in percent over the icon, a body 26 x 15 with a nub, no fill */
   .batt {
     position: relative;
-    width: 18px;
-    height: 9px;
+    width: 26px;
+    height: 15px;
+    box-sizing: border-box;
     border: 1px solid var(--text);
     border-radius: 2px;
-    padding: 1px;
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .batt .pct {
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .batt.low .pct {
+    color: var(--red);
   }
   .batt::after {
     content: "";
     position: absolute;
     right: -3px;
-    top: 2px;
+    top: 4px;
     width: 2px;
-    height: 3px;
+    height: 5px;
     background: var(--text);
   }
-  .batt .fill {
-    background: var(--green);
-    height: 100%;
+  .volts {
+    font-weight: 700;
   }
-  .batt.low .fill {
-    background: var(--red);
+  .volts.amber {
+    color: var(--amber);
+  }
+  .volts.red {
+    color: var(--red);
   }
   .body {
     position: relative;
@@ -445,11 +480,28 @@
     overflow: visible;
     letter-spacing: 0;
   }
+  /* HOME-19: the place, at the right of its row as the radio draws it */
+  .place {
+    float: right;
+    margin-left: 6px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--sub);
+  }
   .cards {
     display: flex;
     flex-direction: column;
     gap: 4px;
     padding: 4px 5px;
+  }
+  /* A landscape screen (the RM-08): the active card across, the other two side by side under it. */
+  .cards.landscape {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .cards.landscape .card.active {
+    grid-column: 1 / 3;
+    order: -1;
   }
   .card {
     border: 1px solid var(--line);

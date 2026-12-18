@@ -39,6 +39,7 @@ import {
   nameUid,
   parseMdump,
   P,
+  RT950,
   readerHasFdumpz,
   readerLine,
   RestorePlan,
@@ -69,7 +70,8 @@ import { cablePrefs } from "./cablePrefs.svelte";
 import { radio } from "./radio.svelte";
 import { sleep, type Transport } from "./transport/types";
 import { appFetch } from "./appfetch";
-import { newerFirmware } from "./updates.svelte";
+import { feed } from "./updates.svelte";
+import { flavourProblem, flavoursFor, manifestReleases, mergeReleases, type Releases } from "./flavours";
 import { fdumpReadyRe, FDUMP_RESULT_RE, MDUMP_MARKER_RE, NAK_QUIET_MS, PROMPT_RE, quiet, resultReason, SYNC_WINDOW_MS } from "./readerLines";
 
 /** The reader's fdump rates, fastest first (fdump_proto.py's RATES: the radio's 8 MHz UART makes these exact). */
@@ -422,6 +424,12 @@ class Install {
   // 4. Install
   release = $state<Release | null>(null);
   releaseError = $state("");
+  /** UPD-37: the releases there are, by flavour ("" the standard one: the manifest's `ferrite`, or the feed's). */
+  releases = $state<Releases>({});
+  /** UPD-37: the flavour Install puts on the radio (the picker's; Standard unless the owner picks another). */
+  flavour = $state("");
+  /** The flavour the release in use was offered as: its file must be that flavour's. */
+  private releaseFlavour = "";
   ferrite = $state<Picked | null>(null);
   ferriteCheck = $state<FirmwareCheck | null>(null);
   ferriteSource = $state<"bundled" | "file" | "">("");
@@ -519,12 +527,10 @@ class Install {
       this.releaseError = "This copy of Console has no bundled release. Use a file (Advanced).";
       return;
     }
-    if (m.ferrite) {
-      const b = await this.fetchChecked(m.ferrite);
-      if (b && !this.pickedFile()) {
-        this.release = m.ferrite;
-        this.setFerrite({ name: m.ferrite.file, bytes: b }, "bundled", m.ferrite.minisig ?? null);
-      }
+    const bundled = manifestReleases(m);
+    if (bundled[""]) {
+      this.releases = bundled;
+      await this.loadFlavour(this.flavour in bundled ? this.flavour : "", true);
     } else {
       await this.ferriteFromFeedLoad();
     }
@@ -544,22 +550,47 @@ class Install {
    *  the feed's, then checked whole (its signature inside, UPD-27). Offline, or a release needing a newer Console:
    *  said, and a file can still be picked under Advanced. */
   private async ferriteFromFeedLoad() {
-    const n = await newerFirmware("").catch(() => null);
-    if (!n) {
+    const f = await feed().catch(() => null);
+    const n = mergeReleases({}, f, CONSOLE_VERSION); // UPD-37: every flavour the feed lists
+    if (!f) {
       this.releaseError = "Console couldn't get the Ferrite release from ferritefw.dev. Check the connection and reload, or use a file (Advanced).";
       return;
     }
-    if (!("usable" in n)) {
+    if (n.needsConsole) {
       this.releaseError = `Ferrite ${n.needsConsole} needs Console ${n.console} or newer: update Console first (reload this page, or get it from ferritefw.dev).`; // UPD-30.1
       return;
     }
-    const r: Release = { version: n.usable.version, file: n.usable.file, sha256: n.usable.sha256 };
-    const b = await this.fetchChecked(r, n.usable.url);
-    if (b && !this.pickedFile()) {
-      this.release = r;
-      this.setFerrite({ name: r.file, bytes: b }, "bundled", null);
-      this.ferriteFromFeed = true;
-    }
+    this.releases = n.releases;
+    await this.loadFlavour(this.flavour in n.releases ? this.flavour : "", true);
+  }
+
+  /** UPD-37: the flavours there is a release of for the RT-950 Pro (Install's radio). */
+  get flavours(): string[] {
+    return flavoursFor(this.releases, "rt950");
+  }
+
+  /** UPD-37: install another flavour: its release fetched and checked as the standard one is. A file chosen under
+   *  Advanced gives way to it. */
+  async setFlavour(slug: string) {
+    if (this.writing || !this.releases[slug]) return;
+    this.flavour = slug;
+    this.releaseError = "";
+    await this.loadFlavour(slug);
+  }
+
+  /** A release (bundled, or the feed's: `url`) used only when its SHA-256 is the manifest's (the feed's), then
+   *  checked whole (its signature, and that it is the flavour it was offered as). On the page's own load
+   *  (`onLoad`) a file the owner already picked under Advanced stays; a flavour picked by hand replaces it. */
+  private async loadFlavour(slug: string, onLoad = false) {
+    const r = this.releases[slug];
+    if (!r) return;
+    const b = await this.fetchChecked(r, r.url);
+    if (!b || this.flavour !== slug) return; // another flavour picked meanwhile
+    if (onLoad && this.pickedFile()) return;
+    this.release = r;
+    this.releaseFlavour = slug;
+    this.setFerrite({ name: r.file, bytes: b }, "bundled", r.minisig ?? null);
+    this.ferriteFromFeed = !!r.url;
   }
 
   private async fetchChecked(r: Release, url?: string): Promise<Uint8Array | null> {
@@ -597,7 +628,7 @@ class Install {
     if (/\.ffw$/i.test(p.name)) {
       let f: FfwFile;
       try {
-        f = new FfwFile(p.bytes, devOpts.allowUnsigned);
+        f = new FfwFile(p.bytes, devOpts.allowUnsigned, RT950); // UPD-34: the RT-950 Pro's entry
       } catch (e) {
         const c = firmwareCheck(new Uint8Array(0));
         c.problems = (e as Error).message.split("\n");
@@ -612,6 +643,9 @@ class Install {
       this.ferriteFfw = summary;
       this.ferrite = { name: p.name, bytes: f.btf() };
       this.ferriteCheck = firmwareCheck(this.ferrite.bytes);
+      // UPD-37: a release offered as one flavour must be that flavour's file
+      const other = source === "bundled" ? flavourProblem(summary.ui ?? "", this.releaseFlavour) : "";
+      if (other) this.ferriteCheck.problems.push(other);
       this.ferriteSignature = summary.signed !== null ? { kind: "signed", comment: summary.signed } : { kind: "unsigned" };
       this.ferriteSource = source;
       return;

@@ -70,7 +70,7 @@ pub fn open_error(name: &str, e: &serialport::Error) -> String {
         #[cfg(target_os = "linux")]
         {
             let group = port_group(name).unwrap_or_else(|| "dialout".into());
-            if my_groups().iter().any(|g| *g == group) {
+            if my_groups().contains(&group) {
                 return format!(
                     "Linux won't let Ferrite Console open {name}, though you're in the {group} group: log out and back \
                      in (or restart) so the group takes effect. ({})",

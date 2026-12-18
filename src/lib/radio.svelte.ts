@@ -3,14 +3,18 @@
 // and on Bluetooth the radio's own compact updates (LINK-47, LINK-48) through a subscription (LINK-46), which also
 // carries the APRS events the APRS pages ask for.
 import { debugLog } from "./debuglog";
-import { LiveClient, loadCore, P, parseEvent, parseUi, stateMerge, stateParse, tunePayload, type AprsEvent, type Hello, type Info, type RadioNow, type TuneOp, type Ui } from "./core";
+import { loadCore, modelById, newLiveClient, P, parseEvent, RM08, RT950, useCoreFor, type LiveClient, type RadioModel, parseUi, stateMerge, stateParse, tunePayload, type AprsEvent, type Hello, type Info, type RadioNow, type TuneOp, type Ui } from "./core";
 import { Link, RadioError, TimeoutError } from "./link";
 import { cablePrefs } from "./cablePrefs.svelte";
 import { LossWatch } from "./bleStep";
 import { mismatch, type Mismatch } from "./mismatch.ts";
 import { provider, type Transport, type TransportKind } from "./transport";
 import { BridgeTransport } from "./transport/bridge";
+import { HidTransport, UsbOpenError, type ReportPort } from "./transport/hidpipe";
 import { sleep } from "./transport/types";
+import { RM08_BUILD } from "./rm08build";
+import { RM08_SOON, unknownModel } from "./comingsoon";
+import { rm08touch } from "./rm08touch.svelte";
 
 /** "updating": Firmware Update holds the cable (no link: the bootloader's protocol, or waiting for the restart).
  *  "outdated": the radio answered HELLO with another protocol (decision 385): the link stays open for Firmware Update
@@ -21,7 +25,7 @@ declare const __CONSOLE_VERSION__: string;
 const CONSOLE_VERSION = typeof __CONSOLE_VERSION__ === "string" ? __CONSOLE_VERSION__ : "dev";
 
 /** Cable: a readback every so often (each takes ~50-100 ms at 115200). Bluetooth: back to back (~1 s each). */
-const POLL_GAP_MS = { cable: 150, bluetooth: 0, demo: 150 } as const;
+const POLL_GAP_MS = { cable: 150, bluetooth: 0, usb: 150, demo: 150 } as const;
 /** Readbacks failing in a row before the bar says the radio isn't answering. */
 const FAILS_SHOWN = 2;
 /** A subscription is renewed this often (the radio drops it after 10 s without a frame: LINK-46). */
@@ -48,6 +52,16 @@ class Radio {
   opened = $state(false);
   baud = $state<number | null>(null);
   hello = $state<Hello | null>(null);
+  /** The radio connected (core/src/model.rs): from HELLO's model byte (none: the RT-950 Pro), or a USB connection
+   *  (an RM-08) before it; null while not connected. Its screen, keys, supply and what Console may do follow it. */
+  model = $state<RadioModel | null>(null);
+  /** An RM-08 found over USB without Ferrite's link (CONSOLE-RM08.md 1): on its stock firmware (it answered the
+   *  handshake without FERRITE, and was let go from its CPS mode again), or silent (waiting in its bootloader, or
+   *  off). The Firmware page offers what can be done with it; `open` gives the same device again, no chooser. Null
+   *  otherwise; cleared by the next connect. */
+  /** An RM-08 restarting after its update, Console connecting to it again: its pages stay meanwhile. */
+  private usbRestarting = $state(false);
+  usbFound = $state<{ firmware: "stock" | "silent"; label: string; open: () => Promise<ReportPort> } | null>(null);
   info = $state<Info | null>(null);
   ui = $state<Ui | null>(null);
   /** LINK-67: the radio state (the radio, each slot) while something wants it (`want(who, SUB_STATE)`); null
@@ -112,7 +126,7 @@ class Radio {
   private resync = false;
   private lastEvSeq: number | null = null;
   private lastUiAt = 0;
-  private live_: InstanceType<typeof LiveClient> | null = null;
+  private live_: LiveClient | null = null;
   private evLog: [number, number][] = [];
   /** Disconnecting: no more subscriptions. */
   private leaving = false;
@@ -131,6 +145,15 @@ class Radio {
     return this.phase === "connected" ? this.link : null;
   }
 
+  /** Why Console doesn't write this radio's memory (channels, zones, settings, lists), or null when it does: the
+   *  radio's build stores nothing (none today: GOAL-14 was lifted for storing). The pages grey their Write buttons with it; the link refuses such
+   *  writes before the first frame (link.ts `WritesRefused`). */
+  get writeRefusal(): string | null {
+    const m = this.model;
+    if (!m || m.spi_writes) return null;
+    return `Writing to the ${m.name} isn't supported yet: Ferrite on it doesn't write the radio's memory. Reading, editing and saving to a file work.`;
+  }
+
   /** Decision 385: the radio speaks another link protocol: why, and which side needs the update; null otherwise. */
   get mismatch(): Mismatch | null {
     if (this.phase !== "outdated" || !this.hello) return null;
@@ -141,9 +164,63 @@ class Radio {
     return provider.available();
   }
 
+  /** The radio whose pages Console shows: the one connected, else an RM-08 found over USB without the link. */
+  /** A session over the programming cable or Bluetooth (being opened, or open): only the RT-950 Pro speaks there,
+   *  never the RM-08 (USB only), so the pages show the RT-950 Pro's steps whatever was picked. */
+  get cableSession(): boolean {
+    return this.phase !== "idle" && (this.kind === "cable" || this.kind === "bluetooth");
+  }
+
+  get shownModel(): RadioModel | null {
+    return this.model ?? (this.usbFound || (this.usbRestarting && this.retrying) ? modelById(RM08) : null);
+  }
+
+  /**
+   * The RM-08's update takes the USB link's report port from a connected session (Ferrite, or a radio on another
+   * protocol): polling stops; the bar shows "Firmware Update holds" it until `usbUpdateDone`. Null when the
+   * connection isn't an RM-08's USB.
+   */
+  takeUsbForUpdate(): ReportPort | null {
+    const t = this.t;
+    if ((this.phase !== "connected" && this.phase !== "outdated") || !t || t.kind !== "usb" || !t.reports) return null;
+    for (const f of this.beforeTake) f();
+    ++this.generation; // the poll loop stops; the link's close is the update's now
+    this.wake?.();
+    this.phase = "updating";
+    this.busy = "";
+    this.note = "";
+    this.ui = null;
+    this.link?.close();
+    this.link = null;
+    this.t = null; // the update closes the port (and opens the bootloader's)
+    return t.reports();
+  }
+
+  /**
+   * The RM-08's update is over (from a session or from a radio found over USB): `port` is the device it ran on (now
+   * closed). Done: Console connects to it again by itself as it restarts (a stock image answers as stock: the
+   * Firmware page's options then). Failed: the radio may wait in its bootloader, which the Firmware page can update
+   * again.
+   */
+  async usbUpdateDone(port: ReportPort, ok: boolean, why = "") {
+    const again = port.reopen ? () => port.reopen!() : null;
+    if (this.phase === "updating") await this.teardown();
+    this.usbFound = null;
+    if (!again) return;
+    if (!ok) {
+      this.usbFound = { firmware: "silent", label: port.label, open: again };
+      this.error = why;
+      return;
+    }
+    this.reopen = async () => HidTransport.open(await again());
+    this.usbRestarting = true;
+    this.lost("The radio restarts with its new firmware.");
+  }
+
   async connect(kind: TransportKind) {
     this.stopRetry();
     this.bleSlowNext = false;
+    if (RM08_BUILD && kind === "usb") rm08touch.forget();
     return this.connectWith(() => provider.open(kind));
   }
 
@@ -153,7 +230,20 @@ class Radio {
     return this.connectWith(() => BridgeTransport.open(url));
   }
 
+  /** The RM-08 through a Ferrite Touch panel (rm08touch.svelte.ts): its relay carries the radio's USB reports, so it
+   *  is a USB connection as any (stock and the bootloader are told apart, and the Firmware page's ways take it). */
+  async connectTouch(address?: string, code?: string) {
+    if (!RM08_BUILD) return;
+    this.stopRetry();
+    return this.connectWith(async () => HidTransport.open(await rm08touch.port(address, code)));
+  }
+
   /** Stop reconnecting (the bar's Stop, or another connection started). */
+  /** The RM-08's USB link while connected over it (Live View's screen mirror), else null. */
+  usbLink(): HidTransport | null {
+    return this.phase === "connected" && this.t instanceof HidTransport ? this.t : null;
+  }
+
   stopRetry() {
     if (!this.retrying) return;
     this.retryGen++;
@@ -189,7 +279,15 @@ class Radio {
         let t: Transport;
         try {
           t = await reopen();
-        } catch {
+        } catch (e) {
+          // An RM-08 that came back on its stock firmware (back to stock): not Ferrite's link, so no more tries.
+          if (RM08_BUILD && e instanceof UsbOpenError && e.firmware === "stock" && e.reopen) {
+            this.retryGen++;
+            this.retrying = null;
+            this.usbFound = { firmware: "stock", label: e.label || this.label, open: e.reopen };
+            this.error = e.message;
+            return;
+          }
           continue; // not back yet
         }
         if (g !== this.retryGen || this.phase !== "idle") {
@@ -296,6 +394,8 @@ class Radio {
     this.leaving = false;
     this.error = "";
     this.note = "";
+    this.usbFound = null;
+    if (!quiet) this.usbRestarting = false;
     this.phase = "connecting";
     this.opened = false;
     const gen = ++this.generation;
@@ -309,6 +409,12 @@ class Radio {
       this.kind = t.kind;
       this.label = t.label;
       this.reopen = t.reopen ? () => t.reopen!() : null;
+      // A USB connection (stock's HID identity, 2E3C:5745) is an RM-08 before any HELLO: its core from the start.
+      // ("usb" is the HID transport's kind: the transport itself comes separately.)
+      if (RM08_BUILD && (t.kind as string) === "usb") {
+        await useCoreFor(RM08);
+        this.model = modelById(RM08);
+      }
       const link = new Link(t); // decision 408: no compression on the cable (Link's own default)
       link.onLoss = () => this.loss(gen);
       link.onRate = (rate) => {
@@ -332,6 +438,17 @@ class Radio {
           );
         throw e;
       }
+      // The radio (HELLO's model byte): Console's facts for it, and the core built for it (help texts, settings).
+      // An RM-08 over USB whose Ferrite sends no model byte yet (before the link's change, CONSOLE-RM08.md 2) is
+      // still an RM-08: the USB identity says so.
+      const id = hello.model === RT950 && t.kind === "usb" ? RM08 : hello.model;
+      const model = modelById(id);
+      // An RM-08 in a release build: only that its support is coming (comingsoon.ts), nothing read or written.
+      // (The text passed in, not looked up there, so the tester build's bundle drops it: check-release.mjs --rm08.)
+      if (!model) throw new Error(unknownModel(id, RM08_BUILD ? "" : RM08_SOON));
+      await useCoreFor(model.id);
+      this.model = model;
+      link.writesRefused = this.writeRefusal;
       this.hello = hello;
       if (!link.current) {
         // Decision 385: another protocol: kept open for Firmware Update only (no INFO, no faster rate, no events)
@@ -424,7 +541,7 @@ class Radio {
     this.phase = "connected";
     this.lastEvSeq = null;
     this.live_?.free();
-    this.live_ = new LiveClient();
+    this.live_ = newLiveClient();
     link.onEvent = (seq, p) => {
       if (gen === this.generation) this.event(seq, p);
     };
@@ -509,15 +626,15 @@ class Radio {
     this.now = stateParse(rec);
   }
 
-  /** UPD-29: the battery in percent by one `STATE` read (the live state's when something already wants it); null
-   *  when it can't be read (not connected, a radio on another link protocol, no answer). */
-  async battery(): Promise<number | null> {
+  /** UPD-29: the radio's power by one `STATE` read (the live state's when something already wants it): the
+   *  battery's percent, and its (or a fixed supply's) mV; null when it can't be read. */
+  async power(): Promise<{ pct: number; mv: number } | null> {
     const link = this.link;
     if (!link || this.phase !== "connected") return null;
-    if (this.now) return this.now.battery_pct;
+    if (this.now) return { pct: this.now.battery_pct, mv: this.now.battery_mv };
     try {
-      const rec = await link.ok(P.msg.STATE, new Uint8Array(), 3000);
-      return stateParse(rec)?.battery_pct ?? null;
+      const s = stateParse(await link.ok(P.msg.STATE, new Uint8Array(), 3000));
+      return s ? { pct: s.battery_pct, mv: s.battery_mv } : null;
     } catch {
       return null;
     }
@@ -765,7 +882,11 @@ class Radio {
     // The chooser closed without a pick: not an error worth a banner.
     const cancelled = (e as Error)?.name === "NotFoundError" && /cancel|no port selected|chooser/i.test(msg);
     await this.teardown();
-    this.error = cancelled || quiet ? "" : msg;
+    // An RM-08 on USB in a release build (only the developer tools' bridge reaches one there): its coming-soon line.
+    this.error = cancelled || quiet ? "" : !RM08_BUILD && e instanceof UsbOpenError ? RM08_SOON : msg;
+    // An RM-08 without Ferrite's link (stock, or its bootloader): the Firmware page's options for it.
+    if (RM08_BUILD && e instanceof UsbOpenError && (e.firmware === "stock" || e.firmware === "silent") && e.reopen && !quiet)
+      this.usbFound = { firmware: e.firmware, label: e.label || "USB (RM-08)", open: e.reopen };
   }
 
   /** The link went away: a connected session reconnects by itself; anything else (an update) just says why. */
@@ -786,6 +907,7 @@ class Radio {
     this.now = null;
     this.stateRec = new Uint8Array();
     this.hello = null;
+    this.model = null;
     this.info = null;
     this.baud = null;
     this.kind = null;

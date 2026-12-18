@@ -1,4 +1,7 @@
 <script lang="ts">
+  import RadioPick from "../components/RadioPick.svelte";
+  import { radioPick } from "../radiopick.svelte";
+  import { RM08_BUILD } from "../rm08build";
   // Tools › Firmware Update: a Ferrite update file (.ffw, ferrite decision 335) or a bare .btf into a radio already on
   // Ferrite, over the cable. The checks and the
   // bootloader's frames are the core's (tools/btf.py and tools/flash.py, ported); the flow is firmware.svelte.ts.
@@ -7,12 +10,16 @@
   import { signatureText } from "../signature";
   import { bridgeEnabled } from "../transport/bridge";
   import UpdateWizard from "../components/UpdateWizard.svelte";
+  import Rm08Firmware from "../components/Rm08Firmware.svelte";
+  import { rm08install } from "../rm08install.svelte";
   import ReleaseNotes from "../components/ReleaseNotes.svelte";
   import { appUpdate, CONSOLE_DOWNLOADS } from "../updates.svelte";
   import { isTauri } from "../transport/native";
   import { olderThan } from "../version";
   import { ssb } from "../ssb.svelte";
   import { untrack } from "svelte";
+  import { flavourStage, flavourName } from "../flavours";
+  import FlavourGrid from "../components/FlavourGrid.svelte";
 
   let fileInput: HTMLInputElement;
   let wizard = $state(false);
@@ -40,8 +47,32 @@
   const mine = $derived(radio.info?.firmware ?? radio.hello?.firmware ?? "");
   const latest = $derived(firmware.check?.version ?? firmware.bundled?.version ?? "");
   // A file chosen here (not the bundled release): Advanced stays open to show its checks.
-  const chosen = $derived(!!firmware.fileName && firmware.fileName !== firmware.bundled?.file);
-  const current = $derived(!!mine && !!latest && bare(mine).startsWith(bare(latest)));
+  // a file chosen by hand (Advanced), not a release Update offers: a flavour's release (ferrite-xl-tx.ffw) isn't one, so
+  // picking Ferrite XL keeps the flavour cards and their way back to Standard (Alex, Dec 17, 2026)
+  const chosen = $derived(firmware.byHand && !!firmware.fileName);
+  // UPD-37: the same version in another flavour is a switch, not "Up to date"
+  const current = $derived(!!mine && !!latest && bare(mine).startsWith(bare(latest)) && (firmware.target ?? firmware.radioFlavour) === firmware.radioFlavour);
+  // UPD-37 (Alex, Dec 17, 2026): an update keeps the radio's flavour. Another is behind "Change flavour…" (the same
+  // cards as Install), offered when there is a choice for this radio or none of the flavour it runs; it stays open
+  // while another flavour is picked. A file chosen by hand says its own flavour instead.
+  const flavours = $derived(firmware.flavours);
+  const missing = $derived(!!radio.hello && firmware.flavour === null && flavours.length > 0);
+  const canChange = $derived(!chosen && (flavours.length > 1 || missing));
+  let changing = $state(false);
+  // the flavours other than the radio's, named on the closed Change flavour panel
+  const others = $derived(flavours.filter((f) => f !== firmware.radioFlavour));
+  const showFlavours = $derived(canChange && (changing || (firmware.flavour !== null && firmware.flavour !== firmware.radioFlavour)));
+  // Back to the radio's own flavour (when there is a release of it) and the cards put away.
+  const keepable = $derived(flavours.includes(firmware.radioFlavour));
+  function keep() {
+    if (keepable) firmware.setFlavour(firmware.radioFlavour);
+    changing = false;
+  }
+  // Another radio connected, or another flavour picked: a release loaded for the old one is put away.
+  $effect(() => {
+    void firmware.flavour;
+    untrack(() => firmware.syncRelease());
+  });
   // Ferrite 0.9.4 and earlier could leave some radios' memory chips (Macronix) stuck mid-write; only a power-off clears
   // a chip, and an update's restart doesn't cut its power. So a radio on one of those is turned off and on first, and
   // Update waits for the owner to say so (ferrite SAFE-1.3, Nov 20, 2026).
@@ -74,6 +105,14 @@
   }
 </script>
 
+<!-- The RM-08 (connected, or found over USB on stock or in its bootloader): a .binX through its USB bootloader. -->
+<RadioPick compact busy={wizard || firmware.running} />
+<!-- the page's own steps: once a radio is picked (or connected), and not a locked one; always while its job has
+     started (the pick never hides a running backup, its save, an install or an update) -->
+{#if radioPick.ready || wizard || firmware.running}
+{#if RM08_BUILD && (radio.shownModel?.update === "binx" || (!radio.shownModel && !radio.cableSession && (rm08install.holds || rm08install.chosen)))}
+<Rm08Firmware />
+{:else}
 {#if wizard}<UpdateWizard onclose={() => (wizard = false)} />{/if}
 
 <div class="page">
@@ -81,10 +120,43 @@
     <h1>Update Ferrite</h1>
     <dl class="facts">
       <dt>Your radio</dt>
-      <dd data-k="now">{connected ? mine || "?" : "not connected"}</dd>
+      <dd data-k="now">{connected ? mine || "?" : "not connected"}{connected && firmware.radioFlavour ? ` (${flavourName(firmware.radioFlavour)})` : ""}</dd>
+      {#if connected && (flavours.length > 1 || firmware.radioFlavour)}
+        <!-- UPD-37: which flavour the radio runs and whether the update keeps it, said for the standard one too -->
+        <dt>Flavour</dt>
+        <dd data-k="flavour-now">
+          {#if firmware.target !== null && firmware.target !== firmware.radioFlavour}
+            <span class="fl">{flavourName(firmware.radioFlavour)}</span> → <span class="fl new">{flavourName(firmware.target)}</span>{#if flavourStage(firmware.target)} <span class="fm-stage">{flavourStage(firmware.target)}</span>{/if}
+          {:else}
+            <span class="fl">{flavourName(firmware.radioFlavour)}</span>{#if flavourStage(firmware.radioFlavour)} <span class="fm-stage">{flavourStage(firmware.radioFlavour)}</span>{/if} <span class="stays">· stays {flavourName(firmware.radioFlavour)}</span>
+          {/if}
+        </dd>
+      {/if}
       <dt>{chosen && firmware.check ? "Chosen file" : "Latest"}</dt>
-      <dd data-k="latest">{latest || "none in this copy of Console: choose a file under Advanced"}{!chosen && firmware.bundled?.url ? " (downloaded from ferritefw.dev)" : ""}</dd>
+      <dd data-k="latest">{latest || (missing ? "none of this flavour in this copy of Console" : "none in this copy of Console: choose a file under Advanced")}{!chosen && latest && firmware.flavour ? ` (${flavourName(firmware.flavour)})` : ""}{!chosen && firmware.bundled?.url ? " (downloaded from ferritefw.dev)" : ""}{chosen && firmware.ffwSummary ? ` (${flavourName(firmware.ffwSummary.ui ?? "")})` : ""}</dd>
     </dl>
+    {#if missing}
+      <p class="sub" data-k="flavour-missing">This copy of Console has no {flavourName(firmware.radioFlavour)} release, so there is nothing to update it with. To put another flavour on the radio, use Change flavour; or choose a file under Advanced.</p>
+    {/if}
+    {#if showFlavours}
+      <h2 class="pick">Change flavour</h2>
+      <p class="sub">The same Ferrite, drawn another way. Your channels and settings stay.</p>
+      <FlavourGrid flavours={flavours} value={firmware.flavour} mine={connected ? firmware.radioFlavour : null} disabled={firmware.running} onpick={(f) => firmware.setFlavour(f)} />
+      {#if keepable || firmware.flavour === null}
+      <div class="row">
+        <button class="btn quiet" data-k="flavour-keep" disabled={firmware.running} onclick={keep}>{keepable && firmware.flavour !== firmware.radioFlavour ? `Keep ${flavourName(firmware.radioFlavour)}` : "Done"}</button>
+      </div>
+      {/if}
+    {:else if canChange}
+      <!-- UPD-37 (Alex, Dec 17, 2026): in view but not in the way: a closed panel naming what else there is; open, the cards -->
+      <button class="flavour-more" data-k="flavour-change" disabled={firmware.running} onclick={() => (changing = true)} aria-expanded="false">
+        <span class="fm-title">Change flavour <span class="fm-chev" aria-hidden="true">▾</span></span>
+        <span class="fm-line">Also for this radio:{#each others as f (f)}<span class="fm-item"><strong>{flavourName(f)}</strong>{#if flavourStage(f)}<span class="fm-stage">{flavourStage(f)}</span>{/if}</span>{/each}</span>
+      </button>
+    {/if}
+    {#if firmware.switchLine}
+      <p class="note" role="status" data-k="flavour-switch">{firmware.switchLine}</p>
+    {/if}
     {#if firmware.needsConsole && !consoleFirst}<!-- UPD-30's "Update Console first" says it when it is up -->
       <p class="sub" data-k="needs-console">Ferrite {firmware.needsConsole} is out; it needs a newer Console. <a href={CONSOLE_DOWNLOADS} target="_blank" rel="noopener">Get it</a>.</p>
     {/if}
@@ -172,6 +244,8 @@
           </dd>
         {/if}
         {#if firmware.ffwSummary}
+          <dt>Flavour</dt>
+          <dd data-k="file-flavour">{flavourName(firmware.ffwSummary.ui ?? "")}</dd>
           <dt>SPI parts</dt>
           <dd data-k="parts">{firmware.ffwSummary.parts.map((p) => `${p.file.replace(/^spi\//, "")} (${kb(p.size)})`).join(", ") || "none"}</dd>
         {/if}
@@ -203,6 +277,8 @@
     </section>
   {/if}
 </div>
+{/if}
+{/if}
 
 <style>
   .page {
@@ -225,6 +301,10 @@
   }
   li {
     margin: 2px 0;
+  }
+  .pick {
+    margin: 16px 0 0;
+    font-size: 16px;
   }
   .row {
     display: flex;
@@ -261,6 +341,68 @@
     word-break: break-word;
   }
   .sub {
+    color: var(--sub);
+  }
+  .flavour-more {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    margin: 12px 0 4px;
+    padding: 10px 14px;
+    border: 1px dashed var(--blue);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .flavour-more:hover:not(:disabled) {
+    border-style: solid;
+    background: color-mix(in srgb, var(--blue) 8%, transparent);
+  }
+  .flavour-more:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .fm-title {
+    font-weight: 600;
+    color: var(--blue);
+  }
+  .fm-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    color: var(--sub);
+    font-size: 14px;
+  }
+  .fm-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text);
+  }
+  .fm-stage {
+    display: inline-block;
+    font-size: 11px;
+    line-height: 16px;
+    padding: 0 7px;
+    border: 1px solid var(--amber);
+    border-radius: 999px;
+    color: var(--amber);
+    vertical-align: 1px;
+    white-space: nowrap;
+  }
+  .fl {
+    font-weight: 600;
+  }
+  .fl.new {
+    color: var(--blue);
+  }
+  .stays {
     color: var(--sub);
   }
   .note {

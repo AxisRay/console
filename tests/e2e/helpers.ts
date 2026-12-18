@@ -9,7 +9,15 @@ export { expect };
 
 /** The worker's bridge: the run's (the radio's, or FERRITE_E2E_BRIDGE), else its own simulator's. */
 let workerBridges: Bridges | null = null;
+/** The update feed (ferritefw.dev/releases/latest.json, UPD-25) as if offline: the tests never depend on what the
+ *  live site announces (a newer Console there refused every update, Dec 8, 2026). A test that needs a feed routes it
+ *  on its page, which wins over this. */
+export const FEED_URL = "https://ferritefw.dev/releases/**";
 export const test = base.extend<{}, { bridge: string }>({
+  context: async ({ context }, use) => {
+    await context.route(FEED_URL, (route) => route.abort());
+    await use(context);
+  },
   bridge: [
     async ({}, use) => {
       const given = process.env.FERRITE_E2E_BRIDGE;
@@ -94,6 +102,17 @@ export async function openConsole(page: Page, section = "live", bridge?: string)
   await disconnect(page).catch(() => {});
   await page.goto(`/?bridge=${encodeURIComponent(url)}#/${section}`);
   await closeWelcome(page);
+}
+
+/** No radio picked yet on this computer (radiopick.svelte.ts; the config keeps the RT-950 Pro for every other test).
+ *  Before the first page load; the pick made in the test then holds for its reloads. */
+export async function noPick(page: Page) {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("e2e-no-pick")) {
+      localStorage.removeItem("ferrite-console-radio");
+      sessionStorage.setItem("e2e-no-pick", "1");
+    }
+  });
 }
 
 /** The welcome (ConnectModal) opens on every visit: closed as a visitor would, to reach the page underneath. */

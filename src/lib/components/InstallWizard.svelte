@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { flavourName } from "../flavours";
   let iconsNote = $state("");
   // Install as a full-screen wizard (Alex, Oct 29): Connect → Back up → Install → Done, one step on screen. SSB has
   // no step of its own (decision 457): nothing to choose, so the Install step says in one line whether it comes along.
@@ -295,7 +296,7 @@
       <h3>Ready to install</h3>
       <p class="good" data-k="saved">Backup saved: {I.savedWhere}</p>
       {#if I.ferrite && I.ferriteCheck}
-        <p><span data-k="release">Ferrite {I.ferriteCheck.version ?? "(no version)"}</span>{#if I.ferriteSource === "bundled"}<span class="sub">, {I.ferriteFromFeed ? "downloaded from ferritefw.dev" : "included with Console"}, checksum checked</span>{:else}<span class="sub">, from {I.ferrite.name}</span>{/if}</p>
+        <p><span data-k="release">Ferrite {I.ferriteCheck.version ?? "(no version)"}{I.ferriteFfw?.ui ? ` (${flavourName(I.ferriteFfw.ui)})` : ""}</span>{#if I.ferriteSource === "bundled"}<span class="sub">, {I.ferriteFromFeed ? "downloaded from ferritefw.dev" : "included with Console"}, checksum checked</span>{:else}<span class="sub">, from {I.ferrite.name}</span>{/if}</p>
         <!-- A bad signature is also in the image's problems (the install block says it). -->
         {#if I.ferriteSignature && I.ferriteSignature.kind !== "bad"}
           <p class="sub" data-k="signature">{signatureText(I.ferriteSignature)}</p>

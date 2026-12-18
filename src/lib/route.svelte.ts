@@ -9,10 +9,18 @@ function parse() {
 class Route {
   id = $state(parse().id);
   params = $state.raw(parse().params);
+  /** While this says so (an RM-08 job holds the radio), the page stays: a link or the browser's Back goes nowhere. */
+  hold: () => boolean = () => false;
+  private shown = typeof location !== "undefined" ? location.hash : "";
 
   constructor() {
     if (typeof window !== "undefined")
       window.addEventListener("hashchange", () => {
+        if (this.hold()) {
+          history.replaceState(null, "", this.shown || "#/");
+          return;
+        }
+        this.shown = location.hash;
         const r = parse();
         this.id = r.id;
         this.params = r.params;

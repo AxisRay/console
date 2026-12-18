@@ -1,6 +1,15 @@
 // The Rust core (core/ through wasm/), loaded once. Everything protocol-shaped comes from here: framing, answers,
 // the UI readback's parser, key codes, the unique ID's text. Structures arrive as JSON.
-import init, * as wasm from "../core-wasm/core.js";
+//
+// One Console for every radio (core/src/model.rs), but Ferrite's crates are compiled for one radio: two builds of
+// the core, the RT-950 Pro's (core.js, loaded first, the default everywhere) and the RM-08's (core-rm08.js, loaded
+// by `useCoreFor` once HELLO, or a USB connection, names an RM-08). The functions below call whichever is in use.
+// Objects made from one (a Session, a LiveClient) keep working with it; none is ever handed to the other.
+import init, * as rt950 from "../core-wasm/core.js";
+import { RM08_BUILD } from "./rm08build.ts";
+
+type CoreModule = typeof rt950;
+let wasm: CoreModule = rt950;
 
 export type Answer = { ty: number; seq: number; status: number; rest: number[]; event?: boolean };
 
@@ -22,6 +31,12 @@ export type Hello = {
   layouts: Layouts | null;
   /** LINK-71: the lists hash (from the stored channels, zones and range presets; the same across restarts when nothing changed). */
   lists_gen: number | null;
+  /** The radio (core/src/model.rs): the byte after the lists hash, sent only by a radio other than the RT-950 Pro
+   *  (1 when absent; 2 the RM-08). */
+  model: number;
+  /** LINK-35.3: the flavour this build is, by its slug (`xl`, Ferrite XL: flavours.ts), sent after the model byte by
+   *  a flavoured build only; "" the radio's standard build (and every radio before flavours). */
+  flavour: string;
 };
 export type Info = {
   firmware: string;
@@ -103,24 +118,105 @@ export type Protocol = {
   event: Record<"SUB_HEARD" | "SUB_MSGS" | "SUB_UI" | "SUB_LOG" | "SUB_STATE" | "STATE" | "LOG" | "HEARD" | "MSG" | "MSG_STATE" | "UI" | "QUIET_MS" | "DICT", number>;
   knobMax: number;
   keys: string[];
+  /** The RM-08's own keys (front panel MENU, EXIT, the knob's push, BAND, "—"; the mic's APRS): codes 27-32. */
+  keysRm08: string[];
   timing: Timing;
 };
 
+/** How a radio is updated: a `.btf` through the UART bootloader (the cable), or a `.binX` through the USB HID one. */
+export type UpdateKind = "btf" | "binx";
+/** What powers a radio: a battery (percent), or a fixed 13.8 V supply (volts; amber at or below `amber_mv`, red
+ *  under `red_mv`). */
+export type Supply = { kind: "battery" } | { kind: "fixed"; amber_mv: number; red_mv: number };
+/** A radio Console knows (core/src/model.rs), its facts from ferrite_core::model. */
+export type RadioModel = {
+  id: number;
+  name: string;
+  slug: string;
+  /** Width, height in pixels as the radio is used: 240 x 320 portrait, 320 x 240 landscape. */
+  screen: [number, number];
+  app_base: number;
+  tag: string;
+  update: UpdateKind;
+  supply: Supply;
+  /** Console may write the radio's SPI flash (channels, zones, settings, lists); the RM-08's Ferrite writes none yet. */
+  spi_writes: boolean;
+  /** The Install page's flows (reader backup, SSB patch, back to stock): the UART bootloader's. */
+  install: boolean;
+  /** Bluetooth (the RT-950 Pro's BT513). */
+  bluetooth: boolean;
+  backup_prefix: string;
+};
+export const RT950 = 1;
+export const RM08 = 2;
+
 let ready: Promise<void> | null = null;
 export let P: Protocol;
+let MODELS: RadioModel[] = [];
 
-/** Loads the wasm core (once). */
+/** Loads the wasm core (once): the RT-950 Pro's build, the default. */
 export function loadCore(): Promise<void> {
   ready ??= init().then(() => {
     P = JSON.parse(wasm.protocol());
+    // A release build (not the RM-08 tester build, rm08build.ts) knows no RM-08: a HELLO naming one is refused.
+    MODELS = (JSON.parse(wasm.models()) as RadioModel[]).filter((m) => RM08_BUILD || m.id !== RM08);
   });
   return ready;
 }
 
-export const Session = wasm.Session;
-export type Session = wasm.Session;
-export const DemoRadio = wasm.DemoRadio;
-export type DemoRadio = wasm.DemoRadio;
+/** The radio with this id (HELLO's model byte), or null for one this Console doesn't know. */
+export function modelById(id: number): RadioModel | null {
+  return MODELS.find((m) => m.id === id) ?? null;
+}
+/** The RT-950 Pro, what a radio is until it says otherwise (a HELLO without a model byte). */
+export const defaultModel = (): RadioModel => modelById(RT950)!;
+
+let rm08: Promise<CoreModule> | null = null;
+/** The radio the core in use was built for (1 the RT-950 Pro, 2 the RM-08). */
+export const coreRadio = (): number => wasm.built_for();
+
+/** Puts the core built for radio `id` in use: the RM-08's is loaded the first time it is wanted; any other id
+ *  (the RT-950 Pro, a radio this Console doesn't know) uses the default. The protocol table is read again from it. */
+export async function useCoreFor(id: number): Promise<void> {
+  await loadCore();
+  let m: CoreModule = rt950;
+  if (RM08_BUILD && id === RM08) {
+    rm08 ??= import("../core-wasm/core-rm08.js").then(async (mod) => {
+      await mod.default();
+      return mod as unknown as CoreModule;
+    });
+    m = await rm08;
+  }
+  if (m === wasm) return;
+  wasm = m;
+  P = JSON.parse(wasm.protocol());
+}
+
+export const Session = rt950.Session;
+export type Session = rt950.Session;
+/** The demo radio, from the core in use (`useCoreFor(RM08)` first for an RM-08 one). */
+export const newDemoRadio = () => new wasm.DemoRadio();
+export type DemoRadio = rt950.DemoRadio;
+
+// The RM-08's USB link (core/src/usbhid.rs, rm08stock.rs, binx.rs): the console pipe over HID reports, the stock
+// bootloader's flasher, 'U', the stock settings backup, and the .binX checks.
+export const HidPipe = wasm.HidPipe;
+export type HidPipe = wasm.HidPipe;
+export const Rm08Task = wasm.Rm08Task;
+export type Rm08Task = wasm.Rm08Task;
+export const binxProblems = (data: Uint8Array): string[] => JSON.parse(wasm.binx_problems(data));
+export const binxPack = (raw: Uint8Array): Uint8Array => wasm.binx_pack(raw);
+export const binxDecode = (data: Uint8Array): Uint8Array => wasm.binx_decode(data);
+// The RM-08's whole-chip backup, install and way back (core/src/rm08install.rs, BACKUP-16).
+/** What a .binX holds: "reader", "restorer", "image", or "" when it isn't an RM-08 file. */
+export const rm08ImageKind = (file: Uint8Array): "reader" | "restorer" | "image" | "" => rt950.rm08_image_kind(file) as "reader" | "restorer" | "image" | "";
+export const rm08SysFlash = (line: string): number | null => rt950.rm08_sys_flash(line) ?? null;
+export const rm08MdumpCommand = (addr: number, n: number): string => rt950.rm08_mdump_command(addr, n);
+export const rm08ParseMcuChunk = (text: string, addr: number, n: number): Uint8Array | null => rt950.rm08_parse_mcu_chunk(text, addr, n) ?? null;
+/** BACKUP-16.2: stock's app (Radtel's .binX) with its icons from the backup's MCU dump, as a .binX; throws when the
+ *  dump isn't of this stock. */
+export const rm08StockBinx = (stock: Uint8Array, mcu: Uint8Array): Uint8Array => rt950.rm08_stock_binx(stock, mcu);
+export const rm08StockNotes = (stock: Uint8Array, mcu: Uint8Array): string[] => JSON.parse(rt950.rm08_stock_notes(stock, mcu));
 
 /** LINK-13.4: one receive-audio block's samples (12 kHz µ-law decoded, 16-bit); empty for a keep-alive. */
 export const audioDecode = (p: Uint8Array): Int16Array => wasm.audio_decode(p);
@@ -553,10 +649,10 @@ export type BootStep = { cmd: number; what: string; block: number | null; timeou
 export const firmwareCheck = (btf: Uint8Array): FirmwareCheck => JSON.parse(wasm.firmware_check(btf));
 export const bootProbe = () => wasm.boot_probe();
 export const bootResultText = (r: number) => wasm.boot_result_text(r);
-export const FirmwareUpdate = wasm.FirmwareUpdate;
-export type FirmwareUpdate = wasm.FirmwareUpdate;
-export const BootReader = wasm.BootReader;
-export type BootReader = wasm.BootReader;
+export const FirmwareUpdate = rt950.FirmwareUpdate;
+export type FirmwareUpdate = rt950.FirmwareUpdate;
+export const BootReader = rt950.BootReader;
+export type BootReader = rt950.BootReader;
 
 // The Install page (core/src/install.rs): the reader's backup (fdump), the SSB patch, back to stock (STOCK_RESTORE).
 
@@ -638,10 +734,10 @@ export const restoreIdCheck = (radioUid: string | null, backupUid: string | null
   JSON.parse(wasm.restore_id_check(radioUid ?? undefined, backupUid ?? undefined, typed || undefined));
 /** The radio ID a backup's file name carries, or null (a renamed file). */
 export const nameUid = (name: string): string | null => wasm.name_uid(name) ?? null;
-export const Fdump = wasm.Fdump;
-export type Fdump = wasm.Fdump;
-export const RestorePlan = wasm.RestorePlan;
-export type RestorePlan = wasm.RestorePlan;
+export const Fdump = rt950.Fdump;
+export type Fdump = rt950.Fdump;
+export const RestorePlan = rt950.RestorePlan;
+export type RestorePlan = rt950.RestorePlan;
 
 // APRS (core/src/aprs.rs, LINK-44 – LINK-46): the heard list, messages, events.
 
@@ -759,8 +855,9 @@ export const logJoined = (records: LogRecord[]): (string | null)[] => JSON.parse
 export const logCsv = (records: LogRecord[], times: string[]): string => wasm.log_csv(js(records), js(times));
 
 // Live View from the radio's UI events (core/src/liveview.rs, LINK-47, LINK-48).
-export const LiveClient = wasm.LiveClient;
-export type LiveClient = wasm.LiveClient;
+/** LINK-47: Live View from the radio's compact updates, decoded by the core in use (the connected radio's). */
+export const newLiveClient = () => new wasm.LiveClient();
+export type LiveClient = rt950.LiveClient;
 
 // APRS settings (core/src/aprs_settings.rs, LINK-43): the APRS record as MENU 0 5 shows it, beside the radio's
 // settings record (its region; empty for the defaults).
@@ -792,24 +889,50 @@ export const aprsRestore = (text: string): Restored => JSON.parse(wasm.aprs_rest
 
 // Finish the update (LINK-59 – LINK-62, UPD-16): one layout's data to another; the translation, its writes and the
 // PC's copy are the core's (core/src/migrate.rs).
-export const MigrateCopy = wasm.MigrateCopy;
-export type MigrateCopy = wasm.MigrateCopy;
-export const MigratePlan = wasm.MigratePlan;
-export type MigratePlan = wasm.MigratePlan;
+export const MigrateCopy = rt950.MigrateCopy;
+export type MigrateCopy = rt950.MigrateCopy;
+export const MigratePlan = rt950.MigratePlan;
+export type MigratePlan = rt950.MigratePlan;
 /** A checked update file, `.ffw` (core/src/ffw.rs; ferrite decision 335): its image and its SPI parts' writes. */
-export const FfwFile = wasm.FfwFile;
-export type FfwFile = wasm.FfwFile;
+export const FfwFile = rt950.FfwFile;
+export type FfwFile = rt950.FfwFile;
 /** ACARS-6.1: an airline table's header (16 bytes: the radio's, or `FfwFile.airlines(csv).head(16)`), or null. */
 export type AirlineTable = { rows: number; crc: number; rows_at: number; rows_len: number };
 export const airlinesHeader = (h: Uint8Array): AirlineTable | null => JSON.parse(wasm.airlines_header(h));
+/** A checked update file (`FfwFile.summary()`): the radio's plan (its build, kind, layout, MCU image, parts and
+ *  language pack), then every radio in the file (format 2, UPD-32) and the files they share. */
 export type FfwSummary = {
+  format?: string;
   version: string;
+  release?: string;
   build: string;
   kind: string;
   layout: number;
   /** The release's trusted comment; null for an unsigned file (the developer option). */
   signed: string | null;
+  model?: string;
+  /** UPD-37: the radio's entry's flavour (`xl`: flavours.ts); "" the standard one. Absent from an older core. */
+  ui?: string;
+  mcu?: { file: string; type: ".btf" | ".binX"; size: number };
   parts: { file: string; addr: number; size: number }[];
+  /** The language pack chosen (UPD-35), or null: English alone. */
+  language?: string | null;
+  languages: { option: string; name: string }[];
+  models: {
+    model: string;
+    name: string;
+    build: string;
+    kind: string;
+    layout: number;
+    min_flash: number | null;
+    /** UPD-37: this entry's flavour; "" the standard one. */
+    ui?: string;
+    mcu: string;
+    mcu_size: number;
+    parts: { part: string; file: string; addr: number; size: number; shared: boolean }[];
+    languages: { option: string; name: string }[];
+  }[];
+  shared: string[];
 };
 export type MigrateSummary = {
   notes: string[];

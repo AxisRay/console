@@ -3,11 +3,17 @@
   import { theme, type ThemeMode } from "../theme.svelte";
   import { firmware } from "../firmware.svelte";
   import { migrate } from "../migrate.svelte";
+  import { rm08panel } from "../rm08panel.svelte";
+  import { rm08install } from "../rm08install.svelte";
+  import { rm08touch } from "../rm08touch.svelte";
+  import { radioPick } from "../radiopick.svelte";
   import type { TransportKind } from "../transport";
   import { bridgeEnabled, bridgeUrl } from "../transport/bridge";
   import { DEV_TOOLS } from "../devtools";
+  import { RM08_BUILD } from "../rm08build";
   import { isTauri } from "../transport/native";
   import { olderThan } from "../version";
+  import { flavourTag } from "../flavours";
   import { appUpdate, CONSOLE_DOWNLOADS } from "../updates.svelte";
 
   // The development bridge (tools/bridge.py) and the demo radio: developer builds only (devtools.ts).
@@ -15,15 +21,16 @@
 
   const avail = $derived(radio.available());
   // The release bundled with this Console (or a newer one online, UPD-25): a radio on an older Ferrite gets a gentle
-  // pointer to the Update tab.
+  // pointer to the Update tab. UPD-37: the release of the flavour the radio runs (none of it here: no notice), never
+  // another flavour's.
   void firmware.loadBundled();
   void appUpdate.check(); // UPD-26
-  const newer = $derived(
-    radio.phase === "connected" && radio.info && firmware.bundled && olderThan(radio.info.firmware, firmware.bundled.version)
-      ? firmware.bundled.version
-      : "",
-  );
+  const own = $derived(firmware.radioRelease);
+  const newer = $derived(radio.phase === "connected" && radio.info && own && olderThan(radio.info.firmware, own.version) ? own.version : "");
   let pin = $state("");
+  /** An RM-08 job (install, update, back to stock) holds the radio: no connection may start or stop meanwhile. */
+  const held = $derived(RM08_BUILD && !!rm08install.running);
+  const heldWhy = !RM08_BUILD ? "" : "Console is working on the RM-08 (its install, update or Back to stock): wait until it is done";
   const themeIcon = $derived(theme.mode === "auto" ? "◐" : theme.mode === "light" ? "☀" : "☾");
   const themeName = $derived(theme.mode === "auto" ? `Auto (${theme.shown})` : theme.mode === "light" ? "Light" : "Dark");
 
@@ -38,14 +45,42 @@
       return radio.notAnswering
         ? { dot: "bad", text: `${radio.label}: the radio isn't answering` }
         : { dot: "ok", text: `Connected: ${radio.label}` };
+    if (RM08_BUILD && held) return { dot: "busy", text: "Console is working on the RM-08" };
+    if (RM08_BUILD && radio.usbFound)
+      return { dot: "bad", text: radio.usbFound.firmware === "stock" ? "RM-08 on its stock firmware (USB): see Firmware" : "RM-08 waiting in its bootloader, or not answering (USB): see Firmware" };
     return { dot: "off", text: "Disconnected" };
   });
 
-  const buttons: { kind: TransportKind; name: string; how: string }[] = [
+  type Way = { kind: TransportKind | "touch"; name: string; how: string; rm08?: boolean };
+  const ways: Way[] = [
     { kind: "cable", name: "Connect with cable", how: "Connect over the programming cable" },
     { kind: "bluetooth", name: "Connect with Bluetooth", how: "Connect over the radio's Bluetooth" },
+    // The RM-08's USB HID: only where WebHID or the desktop app's hidapi is there.
+    ...(RM08_BUILD && radio.available().usb === true ? [{ kind: "usb" as TransportKind, name: "Connect with USB", how: "Connect an RM-08 over its USB-C DATA port", rm08: true }] : []),
+    // The RM-08 through a Ferrite Touch panel, over the network (rm08touch.svelte.ts)
+    ...(RM08_BUILD ? [{ kind: "touch" as const, name: "Ferrite Touch", how: "Connect an RM-08 through a Ferrite Touch panel, over your network", rm08: true }] : []),
     ...(DEV_TOOLS ? [{ kind: "demo" as TransportKind, name: "Demo radio", how: "A simulated radio (developer builds)" }] : []),
   ];
+  // The bar follows the picked radio (radiopick.svelte.ts): its own ways first, the first of them the primary one, the
+  // other radio's after them, quieter. The cable and Bluetooth are the RT-950 Pro's; USB and Ferrite Touch the RM-08's.
+  // Nothing is taken away: someone with both radios can still connect the other one (and the pick follows it).
+  const forRm08 = $derived(RM08_BUILD && radioPick.slug === "rm08");
+  const buttons = $derived.by(() => {
+    const own = ways.filter((w) => w.kind === "demo" || !!w.rm08 === forRm08);
+    const other = ways.filter((w) => w.kind !== "demo" && !!w.rm08 !== forRm08);
+    return [...own.filter((w) => w.kind !== "demo"), ...other, ...own.filter((w) => w.kind === "demo")].map((w) => ({
+      ...w,
+      primary: w === own[0],
+      quiet: other.includes(w),
+    }));
+  });
+  function usable(w: Way): true | string {
+    return w.kind === "touch" ? true : avail[w.kind] === true ? true : String(avail[w.kind]);
+  }
+  function go(w: Way) {
+    if (w.kind === "touch") rm08touch.open = true;
+    else void radio.connect(w.kind);
+  }
 
   function sendPin(e: SubmitEvent) {
     e.preventDefault();
@@ -63,7 +98,7 @@
     {#if radio.phase === "connected" && radio.info}
       <!-- The radio in one line; its full details open from Live View's Radio button. -->
       <span class="strip"
-        >{[radio.info.callsign || "no callsign", radio.info.firmware, radio.info.build?.name, radio.kind === "cable" && radio.baud ? `${radio.baud} baud` : ""].filter(Boolean).join(" · ")}</span
+        >{[radio.info.callsign || "no callsign", [radio.info.firmware, flavourTag(radio.hello?.flavour ?? "")].filter(Boolean).join(" "), radio.info.build?.name, radio.kind === "cable" && radio.baud ? `${radio.baud} baud` : ""].filter(Boolean).join(" · ")}</span
       >
       {#if radio.info.build?.unofficial}
         <!-- SELF-5.1 (decision 466): not an official Ferrite release -->
@@ -94,14 +129,16 @@
       {#each buttons as b (b.kind)}
         <button
           class="btn"
-          class:primary={b.kind === "cable"}
-          disabled={avail[b.kind] !== true}
-          title={avail[b.kind] === true ? b.how : String(avail[b.kind])}
-          onclick={() => radio.connect(b.kind)}>{b.name}</button
+          class:primary={b.primary}
+          class:other={b.quiet}
+          data-k="connect-{b.kind}"
+          disabled={usable(b) !== true || held}
+          title={held ? heldWhy : usable(b) === true ? b.how : String(usable(b))}
+          onclick={() => go(b)}>{b.name}</button
         >
       {/each}
       {#if bridge}
-        <button class="btn" title={`Development bridge: ${bridgeUrl()} (tools/bridge.py)`} onclick={() => radio.connectBridge()}>Bridge</button>
+        <button class="btn" disabled={held} title={held ? heldWhy : `Development bridge: ${bridgeUrl()} (tools/bridge.py)`} onclick={() => radio.connectBridge()}>Bridge</button>
       {/if}
     {:else if radio.phase === "pin"}
       <form class="pin" onsubmit={sendPin}>
@@ -113,8 +150,8 @@
     {:else}
       <button
         class="btn"
-        disabled={firmware.running || migrate.running}
-        title={firmware.running || migrate.running ? `${migrate.running ? "Finish the update" : "Firmware Update"} is using the cable: wait until it is done` : undefined}
+        disabled={firmware.running || migrate.running || (RM08_BUILD && !!rm08panel.busy) || held}
+        title={held ? heldWhy : firmware.running || migrate.running ? `${migrate.running ? "Finish the update" : "Firmware Update"} is using the cable: wait until it is done` : undefined}
         onclick={() => radio.disconnect()}>Disconnect</button
       >
     {/if}
@@ -149,6 +186,11 @@
 {/if}
 
 <style>
+  /* the other radio's ways (the bar follows the pick): there, but quieter */
+  .btn.other {
+    color: var(--sub);
+    background: transparent;
+  }
   .bar {
     flex: 1;
     display: flex;

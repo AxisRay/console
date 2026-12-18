@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WritesNote from "../components/WritesNote.svelte";
   // Satellites (manual chapter 28a; SAT-2, SAT-9, SAT-13, SAT-15, SAT-18, SAT-21, SAT-26, SAT-27): the satellites an
   // FM handheld can work, from data.ferritefw.dev (CelesTrak's elements, SatNOGS DB's transponders), your own from a
   // pasted TLE, and what the radio holds. A tick per satellite picks it for the radio (32 places); Write puts the
@@ -153,12 +154,13 @@
 </script>
 
 <div class="pg">
+  <WritesNote />
   <div class="pg-bar" role="toolbar" aria-label="Satellites">
     <div class="grp">
       <button class="btn" disabled={!supported || busy} onclick={() => satellites.readRadio().catch(() => {})} title="Read the radio's satellites">Read from radio</button>
       <button
         class="btn primary"
-        disabled={!supported || busy || !file || !satellites.toWrite.length}
+        disabled={!supported || busy || !file || !satellites.toWrite.length || !!radio.writeRefusal}
         onclick={() => ((customNote = ""), satellites.write())}
         title="Write the satellite list to the radio, with its clock and the magnetic declination at its position">Write to radio</button
       >
