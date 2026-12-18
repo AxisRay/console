@@ -200,7 +200,7 @@
         <span class="volts" class:amber={tier === 1} class:red={tier >= 2} title={`Supply ${(supply / 1000).toFixed(1)} V`} data-k="supply">{(supply / 1000).toFixed(1)}V</span>
       {:else}
         <span class="batt" class:low={n(bar.low) === 1} title={`Battery ${battery}%`}>
-          <span class="fill" style:width={`${Math.max(0, Math.min(100, battery))}%`}></span>
+          <span class="pct" data-k="battery-pct">{Math.max(0, Math.min(100, battery))}</span>
         </span>
       {/if}
     </span>
@@ -425,22 +425,33 @@
     border-radius: 2px;
     padding: 0 2px;
   }
+  /* SBAR-9.2 (ferrite#571): the charge in percent over the icon, a body 26 x 15 with a nub, no fill */
   .batt {
     position: relative;
-    width: 18px;
-    height: 9px;
+    width: 26px;
+    height: 15px;
+    box-sizing: border-box;
     border: 1px solid var(--text);
     border-radius: 2px;
-    padding: 1px;
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .batt .pct {
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .batt.low .pct {
+    color: var(--red);
   }
   .batt::after {
     content: "";
     position: absolute;
     right: -3px;
-    top: 2px;
+    top: 4px;
     width: 2px;
-    height: 3px;
+    height: 5px;
     background: var(--text);
   }
   .volts {
@@ -451,13 +462,6 @@
   }
   .volts.red {
     color: var(--red);
-  }
-  .batt .fill {
-    background: var(--green);
-    height: 100%;
-  }
-  .batt.low .fill {
-    background: var(--red);
   }
   .body {
     position: relative;
