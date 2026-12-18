@@ -6,6 +6,7 @@
   import { rm08panel } from "../rm08panel.svelte";
   import { rm08install } from "../rm08install.svelte";
   import { rm08touch } from "../rm08touch.svelte";
+  import { radioPick } from "../radiopick.svelte";
   import type { TransportKind } from "../transport";
   import { bridgeEnabled, bridgeUrl } from "../transport/bridge";
   import { DEV_TOOLS } from "../devtools";
@@ -50,13 +51,36 @@
     return { dot: "off", text: "Disconnected" };
   });
 
-  const buttons: { kind: TransportKind; name: string; how: string }[] = [
+  type Way = { kind: TransportKind | "touch"; name: string; how: string; rm08?: boolean };
+  const ways: Way[] = [
     { kind: "cable", name: "Connect with cable", how: "Connect over the programming cable" },
     { kind: "bluetooth", name: "Connect with Bluetooth", how: "Connect over the radio's Bluetooth" },
     // The RM-08's USB HID: only where WebHID or the desktop app's hidapi is there.
-    ...(RM08_BUILD && radio.available().usb === true ? [{ kind: "usb" as TransportKind, name: "Connect with USB", how: "Connect an RM-08 over its USB-C DATA port" }] : []),
+    ...(RM08_BUILD && radio.available().usb === true ? [{ kind: "usb" as TransportKind, name: "Connect with USB", how: "Connect an RM-08 over its USB-C DATA port", rm08: true }] : []),
+    // The RM-08 through a Ferrite Touch panel, over the network (rm08touch.svelte.ts)
+    ...(RM08_BUILD ? [{ kind: "touch" as const, name: "Ferrite Touch", how: "Connect an RM-08 through a Ferrite Touch panel, over your network", rm08: true }] : []),
     ...(DEV_TOOLS ? [{ kind: "demo" as TransportKind, name: "Demo radio", how: "A simulated radio (developer builds)" }] : []),
   ];
+  // The bar follows the picked radio (radiopick.svelte.ts): its own ways first, the first of them the primary one, the
+  // other radio's after them, quieter. The cable and Bluetooth are the RT-950 Pro's; USB and Ferrite Touch the RM-08's.
+  // Nothing is taken away: someone with both radios can still connect the other one (and the pick follows it).
+  const forRm08 = $derived(RM08_BUILD && radioPick.slug === "rm08");
+  const buttons = $derived.by(() => {
+    const own = ways.filter((w) => w.kind === "demo" || !!w.rm08 === forRm08);
+    const other = ways.filter((w) => w.kind !== "demo" && !!w.rm08 !== forRm08);
+    return [...own.filter((w) => w.kind !== "demo"), ...other, ...own.filter((w) => w.kind === "demo")].map((w) => ({
+      ...w,
+      primary: w === own[0],
+      quiet: other.includes(w),
+    }));
+  });
+  function usable(w: Way): true | string {
+    return w.kind === "touch" ? true : avail[w.kind] === true ? true : String(avail[w.kind]);
+  }
+  function go(w: Way) {
+    if (w.kind === "touch") rm08touch.open = true;
+    else void radio.connect(w.kind);
+  }
 
   function sendPin(e: SubmitEvent) {
     e.preventDefault();
@@ -105,16 +129,14 @@
       {#each buttons as b (b.kind)}
         <button
           class="btn"
-          class:primary={b.kind === "cable"}
-          disabled={avail[b.kind] !== true || held}
-          title={held ? heldWhy : avail[b.kind] === true ? b.how : String(avail[b.kind])}
-          onclick={() => radio.connect(b.kind)}>{b.name}</button
+          class:primary={b.primary}
+          class:other={b.quiet}
+          data-k="connect-{b.kind}"
+          disabled={usable(b) !== true || held}
+          title={held ? heldWhy : usable(b) === true ? b.how : String(usable(b))}
+          onclick={() => go(b)}>{b.name}</button
         >
       {/each}
-      {#if RM08_BUILD}
-        <!-- The RM-08 through a Ferrite Touch panel, over the network (rm08touch.svelte.ts) -->
-        <button class="btn" disabled={held} title={held ? heldWhy : "Connect an RM-08 through a Ferrite Touch panel, over your network"} onclick={() => (rm08touch.open = true)}>Ferrite Touch</button>
-      {/if}
       {#if bridge}
         <button class="btn" disabled={held} title={held ? heldWhy : `Development bridge: ${bridgeUrl()} (tools/bridge.py)`} onclick={() => radio.connectBridge()}>Bridge</button>
       {/if}
@@ -164,6 +186,11 @@
 {/if}
 
 <style>
+  /* the other radio's ways (the bar follows the pick): there, but quieter */
+  .btn.other {
+    color: var(--sub);
+    background: transparent;
+  }
   .bar {
     flex: 1;
     display: flex;
