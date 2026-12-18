@@ -14,10 +14,12 @@
 import { debugLog } from "./debuglog";
 import { saveAs, type SaveResult } from "./download";
 import { createZip, readZip } from "./zip";
-import { CONSOLE_VERSION } from "./codeplug.svelte";
+import { CONSOLE_VERSION, saveParts } from "./codeplug.svelte";
 import { ACK, askRestart, BootPort, bootRate, CMD_PROBE, PROBE_GAP_MS, sendAll } from "./bootflash";
 import {
   backupCheck,
+  recoverBackup,
+  type Recovered,
   backupName,
   bootProbe,
   FfwFile,
@@ -528,7 +530,7 @@ class Install {
     const bundled = manifestReleases(m);
     if (bundled[""]) {
       this.releases = bundled;
-      await this.loadFlavour(this.flavour in bundled ? this.flavour : "");
+      await this.loadFlavour(this.flavour in bundled ? this.flavour : "", true);
     } else {
       await this.ferriteFromFeedLoad();
     }
@@ -559,7 +561,7 @@ class Install {
       return;
     }
     this.releases = n.releases;
-    await this.loadFlavour(this.flavour in n.releases ? this.flavour : "");
+    await this.loadFlavour(this.flavour in n.releases ? this.flavour : "", true);
   }
 
   /** UPD-37: the flavours there is a release of for the RT-950 Pro (Install's radio). */
@@ -577,12 +579,14 @@ class Install {
   }
 
   /** A release (bundled, or the feed's: `url`) used only when its SHA-256 is the manifest's (the feed's), then
-   *  checked whole (its signature, and that it is the flavour it was offered as). */
-  private async loadFlavour(slug: string) {
+   *  checked whole (its signature, and that it is the flavour it was offered as). On the page's own load
+   *  (`onLoad`) a file the owner already picked under Advanced stays; a flavour picked by hand replaces it. */
+  private async loadFlavour(slug: string, onLoad = false) {
     const r = this.releases[slug];
     if (!r) return;
     const b = await this.fetchChecked(r, r.url);
     if (!b || this.flavour !== slug) return; // another flavour picked meanwhile
+    if (onLoad && this.pickedFile()) return;
     this.release = r;
     this.releaseFlavour = slug;
     this.setFerrite({ name: r.file, bytes: b }, "bundled", r.minisig ?? null);
@@ -607,6 +611,14 @@ class Install {
 
   /** A signature that doesn't verify refuses the image like a failed check. A .ffw (UPD-21, UPD-24) is checked
    *  whole by the core first (its signature, every hash, each part's target); its image then as a .btf. */
+  /** A Ferrite file the owner picked (Advanced) while the release was still on its way: it stays, and the release
+   *  that arrives after it is dropped (the owner's choice is never swapped for another image unsaid). */
+  private pickedFile() {
+    const picked = this.ferriteOrig?.source === "file";
+    if (picked) debugLog("install: the release arrived after a picked file: the file stays");
+    return picked;
+  }
+
   setFerrite(p: Picked, source: "bundled" | "file", minisig: string | null) {
     this.ferriteOrig = { p, source, minisig };
     if (source === "file") this.ferriteFromFeed = false; // a re-check of the same release keeps where it came from
@@ -850,6 +862,23 @@ class Install {
     return this.startFresh || !!this.check?.problems.some((p) => p.includes("radio running Ferrite"));
   }
 
+  /** console#177: what the backup's old Ferrite data holds (its channels, zones, settings and contacts, CRCs good),
+   *  decoded on the PC with Ferrite's own record code; null when the backup found none. Kept until the next backup. */
+  recovered = $state<Recovered | null>(null);
+  /** The recovered data's save: where it went, or why not. */
+  recoveredNote = $state("");
+
+  /** console#177: the recovered data as a .ferrite codeplug, through Console's usual save. */
+  async saveRecovered() {
+    const r = this.recovered;
+    if (!r) return;
+    try {
+      this.recoveredNote = await saveParts(r.parts, "Saved", "recovered");
+    } catch (e) {
+      this.recoveredNote = `Not saved: ${(e as Error).message}`;
+    }
+  }
+
   /** BACKUP-2.3: "Start fresh" on a radio that answered as Ferrite: the owner ticked that everything on it is erased,
    *  and the clean install runs (backup, save, erase Ferrite's data, Ferrite). Never the default. */
   startFresh = $state(false);
@@ -1031,6 +1060,8 @@ class Install {
     this.savedWhere = "";
     this.check = null;
     this.backup = null;
+    this.recovered = null;
+    this.recoveredNote = "";
     const w = this.wire;
     try {
       debugLog("backup: step: the reader into the radio");
@@ -1103,6 +1134,18 @@ class Install {
         );
       this.backup = data;
       this.check = c;
+      // console#177: the old Ferrite data the clean install clears, read from the backup first (never trusted as it
+      // stands: each record is checked and rebuilt fresh)
+      if (c.problems.some((p) => p.includes("radio running Ferrite"))) {
+        try {
+          this.recovered = recoverBackup(data, new Date().toISOString(), { from: "Install backup" });
+          const r = this.recovered;
+          debugLog(`backup: old Ferrite data: ${r.layout ? `layout ${r.layout}, ${r.channels} channels, ${r.zones} zones, settings ${r.settings ? "yes" : "no"}, ${r.contacts} contacts` : r.why}`);
+        } catch (e) {
+          debugLog(`backup: old Ferrite data not read: ${(e as Error)?.message ?? e}`);
+          this.recovered = null;
+        }
+      }
       debugLog(`backup: step: checked (${c.problems.length ? c.problems.map((p) => p.slice(0, 60)).join(" | ") : "no problems"}); the file`);
       this.backupName = backupName(this.uid, stamp(), this.marker).replace(/\.bin$/, ".fbin");
       this.backupFile = await fbin(data, c.crc32, c.sha256, this.uid, this.chip, this.marker, this.iconsStock ? this.icons : null, this.ssbRadio);
@@ -1456,6 +1499,8 @@ class Install {
 
   /** BACKUP-2.1: the backup as if never taken (another radio, or the cable let go): the next install needs its own. */
   private forgetBackup() {
+    this.recovered = null;
+    this.recoveredNote = "";
     this.backupStep = "idle";
     this.saved = false;
     this.savedWhere = "";
@@ -1520,6 +1565,7 @@ class Install {
         }
         throw new Error(why);
       }
+      debugLog(`install: the image: ${this.ferrite!.name}, ${this.ferrite!.bytes.length} B (${this.ferriteSource === "file" ? "a picked file" : this.ferriteFromFeed ? "ferritefw.dev's release" : "the bundled release"})`);
       const update = FirmwareUpdate.ferrite(this.ferrite!.bytes, this.patch ?? undefined);
       if (this.leftover) await this.cleanStart(update);
       else await this.flash(update, "Ferrite");

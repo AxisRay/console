@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { SiteData, type Store } from "../../src/lib/sitedata.ts";
-import { airbandSet, combine, correctionUrl, localeRegion, parseRegion, radioRegion, setKey } from "../../src/lib/fixedsets.ts";
+import { REGION_NAMES, REGION_ORDER, REGIONS, airbandSet, combine, correctionUrl, localeRegion, parseRegion, radioRegion, setKey } from "../../src/lib/fixedsets.ts";
 
 const BASE = "https://data.test";
 const fixture = (r: string) => readFileSync(new URL(`../e2e/fixtures/sitedata/fixed/${r}.json`, import.meta.url), "utf8");
@@ -19,12 +19,15 @@ function memStore(): Store {
   };
 }
 
-test("the radio's stored region: 1-8 in the radio's order, 0 not set", () => {
+test("the radio's stored region: 1-11 in the radio's order, 0 not set", () => {
   assert.equal(radioRegion(1), "US");
   assert.equal(radioRegion(2), "CA");
   assert.equal(radioRegion(8), "OTHER");
+  assert.equal(radioRegion(9), "CN");
+  assert.equal(radioRegion(10), "LA");
+  assert.equal(radioRegion(11), "PH");
   assert.equal(radioRegion(0), null);
-  assert.equal(radioRegion(9), null);
+  assert.equal(radioRegion(12), null);
   assert.equal(radioRegion(undefined), null);
 });
 
@@ -36,9 +39,29 @@ test("a first guess from the browser's language", () => {
   assert.equal(localeRegion("de"), "EU");
   assert.equal(localeRegion("ja"), "JP");
   assert.equal(localeRegion("en-AU"), "AU");
-  assert.equal(localeRegion("pt-BR"), "OTHER");
+  assert.equal(localeRegion("pt-BR"), "LA");
+  assert.equal(localeRegion("es-MX"), "LA");
+  assert.equal(localeRegion("es-419"), "LA");
+  assert.equal(localeRegion("es-ES"), "EU");
+  assert.equal(localeRegion("zh-CN"), "CN");
+  assert.equal(localeRegion("zh-TW"), "OTHER");
+  assert.equal(localeRegion("en-PH"), "PH");
+  assert.equal(localeRegion("en-IN"), "OTHER");
   assert.equal(localeRegion("en"), "US");
   assert.equal(localeRegion(undefined), "US");
+});
+
+// PR #193 (ferrite's China, Latin America and Philippines regions): a bare language tag guesses them too, and the
+// radio's list order puts them by name between Canada and Other.
+test("the new regions: a language alone, and the radio's order", () => {
+  assert.equal(localeRegion("zh"), "CN");
+  assert.equal(localeRegion("zh-Hans"), "CN");
+  assert.equal(localeRegion("fil"), "PH");
+  assert.equal(localeRegion("tl"), "PH");
+  assert.equal(localeRegion("es"), "EU");
+  assert.deepEqual(REGION_ORDER, ["CA", "AU", "CN", "EU", "JP", "LA", "NZ", "PH", "UK", "US", "OTHER"]);
+  assert.equal(REGION_ORDER.length, REGIONS.length);
+  for (const r of REGIONS) assert.ok(REGION_NAMES[r], r);
 });
 
 test("a region file: checked, then the region's sets before OTHER's", () => {

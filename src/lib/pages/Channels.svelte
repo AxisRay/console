@@ -26,6 +26,9 @@
   import { radio } from "../radio.svelte";
   import { DEV_TOOLS } from "../devtools";
   import { channelChoices, loadCore, type Channel, type Choices } from "../core";
+  import { SORTS, sortChannels, sortKey } from "../chansort";
+  import { insertAboveAt } from "../reorder";
+  import { FIND_HELP, matchesFind, parseFind } from "../chanfind";
 
   /** A per-viewer preference (localStorage may be blocked: then it's just not kept). */
   function readPref(k: string): string | null {
@@ -72,6 +75,11 @@
   /** console#55: empty numbers shown as rows (kept per viewer). */
   let showEmpty = $state(readPref("ferrite.channels.showEmpty") === "1");
   $effect(() => writePref("ferrite.channels.showEmpty", showEmpty ? "1" : "0"));
+  /** console#120: the list's order, for viewing only (kept per viewer): a channel keeps its number. */
+  let sortBy = $state(sortKey(readPref("ferrite.channels.sort")));
+  $effect(() => writePref("ferrite.channels.sort", sortBy));
+  /** Moving channels (drag, ↑ ↓ on a handle) follows the radio's order: only when sorted by number. */
+  const movable = $derived(sortBy === "number");
   /** A row's menu (right-click, or its ⋯): the channel and where. */
   let rowMenu = $state<{ n: number; x: number; y: number } | null>(null);
   /** Move to…: the channels (in number order) and the first number typed. */
@@ -84,15 +92,18 @@
   const pending = $derived(channels.pending);
   const baseNums = $derived(new Set((channels.base?.channels ?? []).map((c) => c.number)));
   const shown = $derived.by(() => {
-    const q = search.trim().toLowerCase();
-    return t.channels.filter((c) => {
+    // The Find box's words and filters (chanfind.ts: mode:, power:, tone:, zone:, band:, skip:, #12)
+    const terms = parseFind(search);
+    const list = t.channels.filter((c) => {
       if (zoneFilter === "none" && c.zone !== null) return false;
       if (zoneFilter !== "all" && zoneFilter !== "none" && c.zone !== Number(zoneFilter)) return false;
-      return !q || c.name.toLowerCase().includes(q) || c.rx.startsWith(q) || String(c.number) === q;
+      return matchesFind(c, terms, t.zones);
     });
+    return movable ? list : sortChannels(list, sortBy);
   });
-  /** Empty numbers show only over the whole table (not a zone or a search: those rows aren't neighbours). */
-  const gapsOn = $derived(showEmpty && zoneFilter === "all" && !search.trim());
+  /** Empty numbers show only over the whole table in number order (not a zone, a search or another sort: those rows
+   *  aren't neighbours). */
+  const gapsOn = $derived(showEmpty && zoneFilter === "all" && !search.trim() && movable);
   /** The table's rows: channels, and with `gapsOn` the empty numbers between them (a run of more than 5 as one row)
    *  and the one after the last. */
   type Row = { c: Channel; gap?: undefined } | { gap: [number, number]; c?: undefined };
@@ -281,8 +292,9 @@
 
   /** console#55, #104: a new channel at `at`, in zone `zone` when it has room; the ones from there move along as far
    *  as a gap. The panel opens on it. */
-  function insertAt(at: number, zone: number | null) {
+  async function insertAt(at: number, zone: number | null) {
     rowMenu = null;
+    await loadCore(); // console#203: the table's checks read P.limits
     const r = channels.insertAt(at, zone);
     if (r.why) return say(r.why);
     if (r.added === null) return;
@@ -331,7 +343,7 @@
   function dropOn(to: number, gap = false) {
     const from = dragFrom;
     dragFrom = null;
-    if (from === null || from === to) return;
+    if (from === null || from === to || !movable) return;
     if (selected.has(from) && selected.size > 1) {
       const picked = [...selected].sort((a, b) => a - b);
       const start = gap || to < from ? to : Math.max(1, to - picked.length + 1);
@@ -344,6 +356,7 @@
 
   /** ↑ ↓ on a handle: the channel takes the number of the one above or below it as shown, the handle keeps focus. */
   async function step(n: number, dir: -1 | 1) {
+    if (!movable) return say("The list is sorted for viewing: sort by number to move channels.");
     const i = shown.findIndex((c) => c.number === n);
     const next = shown[i + dir];
     if (i < 0 || !next) return;
@@ -367,6 +380,26 @@
     if (n) say(`Deleted ${plural(n, "channel")}.`, true);
   }
 
+  /** console#206: copies of channels (by number, or copied earlier with Ctrl/Cmd+C), each at the next free number
+   *  after its source, in its zone while that has room; the copies are ticked, the others unticked. */
+  async function duplicate(from: (number | Channel)[]) {
+    rowMenu = null;
+    await loadCore(); // console#203: the radio's limits come from the core
+    const r = channels.duplicate(from);
+    if (!r.added.length) return say(r.note);
+    selected.clear();
+    for (const n of r.added) selected.add(n);
+    lastPick = r.added[0];
+    zoneFilter = "all";
+    search = "";
+    const list = r.added.length > 8 ? `${r.added.slice(0, 8).join(", ")}…` : r.added.join(", ");
+    const what = r.added.length === 1 ? `Copied as channel ${r.added[0]}.` : `${plural(r.added.length, "copy", "copies")} added: ${list}.`;
+    say(`${what}${r.note ? ` ${r.note}` : ""}`, true);
+  }
+
+  /** Ctrl/Cmd+C's channels (as they were then), for Ctrl/Cmd+V. */
+  let clipboard: Channel[] = [];
+
   function bulk(e: Event, apply: (v: string) => void) {
     const el = e.currentTarget as HTMLSelectElement;
     const v = el.value;
@@ -374,9 +407,10 @@
     if (v !== "") apply(v);
   }
 
-  function addChannel() {
+  async function addChannel() {
     menuOpen = false;
     tab = "channels";
+    await loadCore(); // console#203: clicked before the core loads, it waits for the radio's limits
     const n = channels.addChannel();
     zoneFilter = "all";
     search = "";
@@ -393,12 +427,34 @@
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typing && !dialogUp && channels.history.length) {
       e.preventDefault();
       undo();
+    } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a" && tab === "channels" && !typing && !dialogUp) {
+      // Ctrl/Cmd+A ticks every channel shown (the Find box's and the zone's rows), as NeonPlug
+      e.preventDefault();
+      tickAll(true);
+    } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && tab === "channels" && !typing && !dialogUp && !window.getSelection()?.toString()) {
+      // console#206: Ctrl/Cmd+C copies the ticked channels (else the open one), Ctrl/Cmd+V adds copies of them.
+      const k = e.key.toLowerCase();
+      const picked = selected.size ? [...selected].sort((a, b) => a - b) : activeN !== null ? [activeN] : [];
+      if (k === "c" && picked.length) {
+        e.preventDefault();
+        clipboard = t.channels.filter((c) => picked.includes(c.number)).map((c) => JSON.parse(JSON.stringify(c)) as Channel);
+        const paste = e.metaKey ? "⌘V" : "Ctrl+V";
+        say(clipboard.length === 1 ? `Channel ${clipboard[0].number} copied: ${paste} adds a copy.` : `${plural(clipboard.length, "channel")} copied: ${paste} adds copies.`);
+      } else if (k === "v" && clipboard.length && !busy) {
+        e.preventDefault();
+        void duplicate(clipboard);
+      }
     } else if (e.key === "Escape") {
       if (menuOpen) menuOpen = false;
       else if (rowMenu) rowMenu = null;
       else if (moveAsk) moveAsk = null;
       else if (ask) ask = null;
       else if (!dialogUp && activeN !== null) activeN = null;
+      else if (!dialogUp && selected.size) selected.clear(); // as NeonPlug: Escape clears the selection
+    } else if ((e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey && !e.metaKey && !e.altKey && tab === "channels" && !typing && !dialogUp && selected.size && !busy) {
+      // Delete or Backspace deletes the ticked channels (undoable from the notice or Ctrl/Cmd+Z, as the bar's Delete)
+      e.preventDefault();
+      remove([...selected]);
     }
   }
 </script>
@@ -466,8 +522,11 @@
           <option value="none">No zone</option>
           {#each t.zones as z (z.number)}<option value={String(z.number - 1)}>{z.number} {z.name}</option>{/each}
         </select>
-        <input class="search" type="search" placeholder="Find: name, MHz or number" aria-label="Find a channel" bind:value={search} />
-        <label class="gaps" title={zoneFilter === "all" && !search.trim() ? "Show the free numbers between channels as empty rows: drop a channel there, or add one" : "Empty numbers show with All zones and no search"}>
+        <input class="search" type="search" placeholder="Find: name, MHz, number, mode:nfm…" aria-label="Find a channel" title={FIND_HELP} bind:value={search} />
+        <select bind:value={sortBy} aria-label="Sort the list" title="The order shown here only: channels keep their numbers, and nothing is written to the radio">
+          {#each SORTS as o (o.key)}<option value={o.key}>{o.label}</option>{/each}
+        </select>
+        <label class="gaps" title={zoneFilter === "all" && !search.trim() && movable ? "Show the free numbers between channels as empty rows: drop a channel there, or add one" : "Empty numbers show with All zones, no search and sorted by number"}>
           <input type="checkbox" bind:checked={showEmpty} /> Show empty numbers
         </label>
       </div>
@@ -581,6 +640,12 @@
             </select>
             <button
               class="btn quiet"
+              disabled={!t.channels.some((c) => c.duplex.trim() && selected.has(c.number))}
+              onclick={() => channels.setMany(selected, { duplex: "", offset: "" })}
+              title="Transmit on the receive frequency: no repeater shift or split">Simplex</button
+            >
+            <button
+              class="btn quiet"
               disabled={!t.channels.some((c) => c.pos && selected.has(c.number))}
               onclick={() => channels.setMany(selected, { pos: undefined })}
               title="Remove the position from the selected channels">Clear position</button
@@ -654,6 +719,7 @@
                     {dragFrom}
                     ongrab={() => (dragFrom = c.number)}
                     onletgo={() => (dragFrom = null)}
+                    {movable}
                     ondropon={() => dropOn(c.number)}
                     onstep={(dir) => void step(c.number, dir)}
                     onmenu={(x, y) => (rowMenu = { n: c.number, x, y })}
@@ -699,13 +765,17 @@
 {#if rowMenu}
   {@const n = rowMenu.n}
   {@const row = t.channels.find((c) => c.number === n)}
+  {@const above = insertAboveAt(t.channels.map((c) => c.number), n)}
   {@const group = selected.has(n) && selected.size > 1 ? [...selected].sort((a, b) => a - b) : [n]}
-  <div class="rowmenu" role="menu" aria-label={`Channel ${n}`} style:left={`${Math.min(rowMenu.x, window.innerWidth - 250)}px`} style:top={`${Math.min(rowMenu.y, window.innerHeight - 170)}px`}>
-    <button role="menuitem" disabled={busy || n <= 0} onclick={() => insertAt(n, row?.zone ?? null)}>
-      <b>Insert channel above</b><span>A new channel at {n}; this one and the ones after it move along as far as a gap</span>
+  <div class="rowmenu" role="menu" aria-label={`Channel ${n}`} style:left={`${Math.min(rowMenu.x, window.innerWidth - 250)}px`} style:top={`${Math.min(rowMenu.y, window.innerHeight - 215)}px`}>
+    <button role="menuitem" disabled={busy || n <= 0} onclick={() => insertAt(above, row?.zone ?? null)}>
+      <b>Insert channel above</b><span>A new channel at {above}{above === n ? "; this one and the ones after it move along as far as a gap" : ""}</span>
     </button>
     <button role="menuitem" disabled={busy || n >= (choices?.maxChannels ?? 4000)} onclick={() => insertAt(n + 1, row?.zone ?? null)}>
       <b>Insert channel below</b><span>A new channel at {n + 1}{t.channels.some((c) => c.number === n + 1) ? "; the ones after it move along as far as a gap" : ""}</span>
+    </button>
+    <button role="menuitem" disabled={busy} onclick={() => duplicate(group)}>
+      <b>{group.length > 1 ? `Duplicate ${group.length} selected` : "Duplicate"}</b><span>A copy at the next free number, in the same zone; or Ctrl+C, Ctrl+V</span>
     </button>
     <button
       role="menuitem"

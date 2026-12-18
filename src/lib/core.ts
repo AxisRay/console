@@ -677,6 +677,18 @@ export const sha256Hex = (b: Uint8Array): string => wasm.sha256_hex(b);
 export type SignatureCheck = { signed: string | null; error: string | null };
 export const signatureCheck = (image: Uint8Array, minisig: string): SignatureCheck => JSON.parse(wasm.signature_check(image, minisig));
 export const backupCheck = (b: Uint8Array): BackupCheck => JSON.parse(wasm.backup_check(b));
+/** console#177: what an Install backup's old Ferrite data holds (core/src/recover.rs); `parts` are the codeplug's. */
+export type Recovered = {
+  layout: number | null;
+  channels: number;
+  zones: number;
+  settings: boolean;
+  contacts: number;
+  why: string;
+  notes: string[];
+  parts: { channels?: string; settings?: string; contacts?: string };
+};
+export const recoverBackup = (b: Uint8Array, saved: string, radio: Record<string, string>): Recovered => JSON.parse(wasm.recover_backup(b, saved, js(radio)));
 /** The Rust reader speaks fdumpz (BACKUP-9.6); hwtest's reader doesn't. */
 export const readerHasFdumpz = (btf: Uint8Array): boolean => wasm.reader_has_fdumpz(btf);
 export const imageCheck = (kind: "reader" | "restorer" | "stock", btf: Uint8Array): ImageCheck => JSON.parse(wasm.image_check(kind, btf));
@@ -790,6 +802,8 @@ export type RadioNow = {
   battery_pct: number;
   battery_mv: number;
   battery_low: boolean;
+  /** LINK-67.2: what holds slot C when it isn't APRS mode or Tracker; "" for APRS (and older firmware). */
+  c_held: "" | "Pager" | "KISS";
   gps: "off" | "searching" | "fix";
   sats: number;
   pos: [number, number] | null;
@@ -867,6 +881,8 @@ export const aprsMerge = (
 export const aprsPlan = (settings: Uint8Array, base: Uint8Array, baseEx: Extras, want: Uint8Array, wantEx: Extras): SettingsPlan =>
   JSON.parse(wasm.aprs_plan(settings, base, js(baseEx), want, js(wantEx)));
 export const aprsRecordLen = () => wasm.aprs_record_len();
+/** A record length Console writes: its own, or an older radio's (before smart beacons and 70 cm, 0.9.11). */
+export const aprsLengthOk = (len: number) => wasm.aprs_length_ok(len);
 export const aprsBackup = (settings: Uint8Array, record: Uint8Array, extras: Extras, saved: string, radio: Record<string, string>) =>
   wasm.aprs_backup(settings, record, js(extras), saved, js(radio));
 export const aprsRestore = (text: string): Restored => JSON.parse(wasm.aprs_restore(text));

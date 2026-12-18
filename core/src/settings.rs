@@ -23,7 +23,7 @@ use crate::records::{begin_payload, write_payloads, Reader};
 use ferrite_app::persist::{Persist, Sink, Source};
 use ferrite_app::screens::groups::Group;
 use ferrite_app::screens::nav::Dest;
-use ferrite_app::settings::Settings;
+use ferrite_app::settings::{Settings, OWNER_MAX};
 use ferrite_app::term::cmd::{self, Done};
 use ferrite_app::Screen;
 use ferrite_core::keys::Key;
@@ -175,7 +175,7 @@ struct TextField {
     id: &'static str,
     name: &'static str,
     help: &'static str,
-    get: fn(&Settings) -> &[u8],
+    get: fn(&Settings) -> Vec<u8>,
     set: fn(&mut Settings, &[u8]),
     max: usize,
     /// Callsign rules (SETUP-12: capitals, digits and /) instead of printable ASCII.
@@ -186,7 +186,7 @@ const CALLSIGN: TextField = TextField {
     id: "0 8 6 1",
     name: "Callsign",
     help: "",
-    get: |s| s.callsign.as_bytes(),
+    get: |s| s.callsign.as_bytes().to_vec(),
     set: |s, v| s.set_callsign(v),
     max: 10,
     call: true,
@@ -195,7 +195,7 @@ const PON_TEXT: TextField = TextField {
     id: "pon_text",
     name: "Power-on text",
     help: "Shown at power on when the message is Text.",
-    get: |s| s.pon_text.as_bytes(),
+    get: |s| s.pon_text.as_bytes().to_vec(),
     set: |s, v| s.pon_text.set(v),
     max: 16,
     call: false,
@@ -206,27 +206,27 @@ const OWNER: [TextField; 3] = [
         id: "owner.name",
         name: "Name",
         help: "On the owner card (boot screen).",
-        get: |s| s.owner[0].as_bytes(),
-        set: |s, v| s.owner[0].set(v),
-        max: 20,
+        get: |s| s.owner_line(0).as_bytes().to_vec(),
+        set: |s, v| s.set_owner_line(0, v),
+        max: OWNER_MAX[0],
         call: false,
     },
     TextField {
         id: "owner.phone",
         name: "Phone",
         help: "On the owner card.",
-        get: |s| s.owner[1].as_bytes(),
-        set: |s, v| s.owner[1].set(v),
-        max: 20,
+        get: |s| s.owner_line(1).as_bytes().to_vec(),
+        set: |s, v| s.set_owner_line(1, v),
+        max: OWNER_MAX[1],
         call: false,
     },
     TextField {
         id: "owner.email",
         name: "E-mail",
         help: "On the owner card.",
-        get: |s| s.owner[2].as_bytes(),
-        set: |s, v| s.owner[2].set(v),
-        max: 20,
+        get: |s| s.owner_line(2).as_bytes().to_vec(),
+        set: |s, v| s.set_owner_line(2, v),
+        max: OWNER_MAX[2],
         call: false,
     },
 ];
@@ -268,7 +268,7 @@ impl TextField {
     }
 
     fn item(&self, s: &Settings, path: &str, sub: &str) -> Item {
-        let v = String::from_utf8_lossy((self.get)(s)).into_owned();
+        let v = String::from_utf8_lossy(&(self.get)(s)).into_owned();
         Item {
             id: self.id.into(),
             path: path.into(),
@@ -1779,9 +1779,12 @@ mod tests {
         let beep = item(&v, "0 7 5 1");
         assert_eq!((beep.name.as_str(), beep.sub.as_str(), beep.value.as_str()), ("Key beep", "Sounds", "Off"));
         assert_eq!(beep.choices, ["Off", "On"]);
-        let mic = item(&v, "0 8 3");
+        let mic = item(&v, "0 8 3 1");
         assert_eq!((mic.kind, mic.value.as_str()), (Kind::Level, "7"));
         assert_eq!(mic.choices, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], "VOX-15.3: 10-12 for quiet mics");
+        // VOX-15.4 (ferrite#642): Speaker mic gain beside it, 9 by default, the same range
+        let spk = item(&v, "0 8 3 2");
+        assert_eq!((spk.kind, spk.value.as_str(), spk.choices.len()), (Kind::Level, "9", 12));
         let tot = item(&v, "0 8 1");
         assert_eq!(tot.kind, Kind::Level);
         assert_eq!((tot.choices.first().unwrap().as_str(), tot.choices.last().unwrap().as_str()), ("30 s", "600 s"));
@@ -1814,7 +1817,7 @@ mod tests {
         assert_eq!(item(&v, "0 4 2 2").kind, Kind::Pick);
         let mut speeds = item(&v, "0 4 2 5").choices.clone();
         speeds.sort();
-        assert_eq!(speeds, ["1200", "2400"], "DEC-4: the chip modem's speeds");
+        assert_eq!(speeds, ["1200", "2400", "512"], "DEC-4, DEC-23.2: the chip modem's speeds");
         let call = item(&v, "0 8 6 1");
         assert_eq!((call.kind, call.value.as_str()), (Kind::Text, "N0CALL"));
         // Not here: Dry TX (this power-on, not a setting), APRS Settings' (its record's and MENU 0 5's
@@ -1836,9 +1839,9 @@ mod tests {
             assert!(set(&rec, "0 7 7 1", "Level 1").unwrap_err().contains("RT-950 only"));
         } else {
             assert_eq!(item(&v, "0 7 7 1").kind, Kind::Pick);
-            // UI rule 13: the RM-08's drive view, read only here with its words.
-            let d = item(&v, "0 7 3 5");
-            assert_eq!((d.kind, d.note.as_str()), (Kind::Readonly, "RM-08 only"));
+            // The RM-08's drive view is behind Ferrite's `drive-view` feature (rm08 d5632edc: the RT-950 Pro's image
+            // as upstream's), so the RT-950 Pro's menu has no 0 7 3 5 row at all.
+            assert!(!v.groups.iter().flat_map(|g| &g.items).any(|i| i.id == "0 7 3 5"));
         }
         // WATCH-17.3's middle dot and TONE-5's degree sign as the radio writes them (the terminal's answers can't).
         assert_eq!(item(&v, "0 5 9 7").choices, ["APRS first", "A\u{b7}B first"]);
@@ -1892,6 +1895,14 @@ mod tests {
         let new = set(&rec, "owner.name", "Alex").unwrap();
         assert_eq!(settings_of(&new).owner[0].as_bytes(), b"Alex");
         assert!(set(&rec, "owner.name", "x".repeat(21).as_str()).is_err());
+        // SETUP-11.1: the e-mail takes 40 characters, its last 20 in the record's own field (ferrite#378).
+        let mail = "alex.harvey.radio@ferritefw.example.org";
+        let new = set(&rec, "owner.email", mail).unwrap();
+        assert_eq!(settings_of(&new).owner_line(2).as_bytes(), mail.as_bytes());
+        assert_eq!(settings_of(&new).owner[2].as_bytes(), &mail.as_bytes()[..20]);
+        assert_eq!(item(&view(&new), "owner.email").value, mail);
+        assert!(set(&rec, "owner.email", "x".repeat(41).as_str()).is_err());
+        assert!(set(&rec, "owner.phone", "1".repeat(21).as_str()).is_err());
         assert!(diff(&rec, &rec).is_empty());
         // Channel-only mode on: still changed (the menu walk runs with it off, and it stays on).
         let mut co = settings_of(&rec);
@@ -2058,16 +2069,23 @@ mod tests {
         // Shown from the settings record, not in the dump (not in `SETTINGS`: their own editors on the radio): the
         // weather location codes, the fixed positions (`set` takes them typed), the callsign, Extend TX, the PIN
         // lock's three and the region (LINK-5: read only here); auto reply's page (APRS-57: its own rows, MENU 0 5 9 9);
-        // message retries (APRS-13.6: the Messages options' row).
+        // message retries (APRS-13.6: the Messages options' row); Smart beacon's page (APRS-24.2: its seven values,
+        // rows of their own under MENU 0 5 6 6, which the dump has). Greyed rows aren't in the dump either: Dark after
+        // (0 7 4 7) while Dim is off, and the two TX filters (0 8 8 6, 0 8 8 7) in a receive-only build.
         // UI rule 13: the other radio's setting, greyed on this one's menu (its number kept) and so not in its dump:
-        // shown read only with the radio's words (0 7 3 5 Drive view, the RM-08's; 0 7 7 1 Battery Save, the RT-950's).
-        let (greyed, why) = if RM08_BUILD { ("0 7 7 1", "RT-950 only") } else { ("0 7 3 5", "RM-08 only") };
-        assert_eq!((console[greyed].kind, console[greyed].note.as_str()), (Kind::Readonly, why), "{greyed}");
+        // shown read only with the radio's words (0 7 7 1 Battery Save, the RT-950's, on the RM-08). The RM-08's
+        // drive view (0 7 3 5) is behind Ferrite's `drive-view` feature, so the RT-950 Pro's menu hasn't the row.
         let extra: Vec<&String> = console.keys().filter(|id| !radio_list.contains_key(*id)).collect();
         let mut want = vec![
-            "0 4 5 2", "0 5 5 5", "0 6 9", "0 8 6 1", "0 8 8 4", "0 9 3 1", "0 9 3 2", "0 9 3 3", "0 9 4", "reply.delay", "reply.text", "reply.to", "retries",
+            "0 4 5 2", "0 5 5 5", "0 6 9", "0 7 4 7", "0 8 6 1", "0 8 8 4", "0 8 8 6", "0 8 8 7", "0 9 3 1", "0 9 3 2", "0 9 3 3", "0 9 4", "reply.delay", "reply.text", "reply.to",
+            "retries", "sb.angle", "sb.fast_rate", "sb.fast_speed", "sb.slope", "sb.slow_rate", "sb.slow_speed", "sb.time",
         ];
-        want.push(greyed);
+        if RM08_BUILD {
+            assert_eq!((console["0 7 7 1"].kind, console["0 7 7 1"].note.as_str()), (Kind::Readonly, "RT-950 only"));
+            want.push("0 7 7 1");
+        } else {
+            assert!(!console.contains_key("0 7 3 5"), "the RT-950 Pro's menu has no drive view");
+        }
         want.sort();
         assert_eq!(extra, want, "rows Console shows that aren't in the radio's settings list");
         // Editable in Console exactly when the radio takes a change over the link: another of its choices (or the

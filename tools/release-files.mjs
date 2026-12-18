@@ -9,6 +9,7 @@
 // the notes of the very release it offers; Consoles before 0.9.8 ignore the field. UPD-37: each `--flavour SLUG=FILE`
 // (Ferrite XL's `xl`, its own .ffw whose entries say `ui` SLUG) goes beside it as ferrite-SLUG-X.Y.Z.ffw and in the
 // feed's `ferrite.flavours` ({ SLUG: { file, url, sha256, models } }); Consoles before flavours ignore the field.
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -23,6 +24,11 @@ const from = join(here, "target/desktop");
 const out = join(from, "release");
 const dl = `https://github.com/FerriteFW/console/releases/download/${tag}`;
 const site = "https://ferritefw.dev/releases";
+
+// What the apps bundled (public/firmware, as tools/desktop-build.sh left it): signatures that verify, the release's
+// version (UPD-27; Console 0.9.11 shipped with 0.9.10's .minisig files, Dec 7, 2026). Exits here if not.
+const bundled = join(here, "public/firmware/manifest.json");
+execFileSync("node", [join(here, "tools/check-bundle.mjs"), bundled], { stdio: "inherit" });
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -66,6 +72,9 @@ const ffw = opt("--ffw");
 if (ffw) {
   if (!existsSync(ffw)) throw new Error(`no ${ffw}`);
   const bytes = readFileSync(ffw);
+  // The feed's .ffw is the one the apps bundled.
+  const inApps = JSON.parse(readFileSync(bundled, "utf8")).ferrite?.sha256;
+  if (inApps !== createHash("sha256").update(bytes).digest("hex")) throw new Error(`${ffw} isn't the .ffw the apps bundled (public/firmware)`);
   const m = /(\d+\.\d+\.\d+)/.exec(basename(ffw));
   if (!m) throw new Error(`${ffw}: no version in the name`);
   const file = `ferrite-${m[1]}.ffw`;

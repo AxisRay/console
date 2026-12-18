@@ -1257,4 +1257,18 @@ mod tests {
         let packed = crate::binx::crypt(&crate::binx::pad(&img));
         assert!(mcu_problem(r, "firmware/rm08.binX", &packed, "abc1234").unwrap().contains("staged-update magic"));
     }
+
+    /// A real update file, when ferrite's target/ has one (`tools/mkbtf.sh tx`): it reads (unsigned, as a local
+    /// build is), the RT-950 Pro's plan takes every SPI part its entry names, and its parts are the kinds ferrite
+    /// builds (0.9.13: the VT100 page gone, spi/names.bin new in the fonts region).
+    #[test]
+    fn a_real_ffw_build_reads_when_present() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ferrite/target/ferrite-tx.ffw");
+        let Ok(b) = std::fs::read(path) else { return };
+        let f = read(&b, true).unwrap_or_else(|p| panic!("{path}: {p:?}"));
+        let p = f.plan("rt950", None, None).unwrap_or_else(|e| panic!("{path}: {e:?}"));
+        assert!(!p.mcu.is_empty());
+        assert!(!p.parts.is_empty());
+        assert!(p.parts.iter().all(|x| !x.file.contains("term-vt")), "{:?}", p.parts.iter().map(|x| &x.file).collect::<Vec<_>>());
+    }
 }

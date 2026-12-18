@@ -52,6 +52,8 @@ import {
 } from "./core";
 import { intoChirpZone } from "./chirpzone";
 import { moveMap, orderMap, zoneMap } from "./reorder";
+import { dropZone } from "./zonedrop";
+import { copyChannels } from "./chancopy";
 import { WriteError } from "./link";
 import { prewrite, type Kept as Backup } from "./prewrite";
 import { partRadio, radio } from "./radio.svelte";
@@ -136,6 +138,8 @@ class Channels {
   basePresets = $state<Preset[] | null>(null);
   /** The range presets being edited, numbered in order. */
   presets = $state<Preset[]>([]);
+  /** A range presets file was loaded (it may hold none: the radio then had none) since the last read. */
+  presetsLoaded = $state(false);
   /** Where the table came from, for the status line. */
   source = $state("");
   progress = $state<Progress | null>(null);
@@ -324,6 +328,7 @@ class Channels {
         this.baseHome = this.home = home;
         this.basePresets = presets;
         this.presets = clone(presets ?? []);
+        this.presetsLoaded = false;
         this.history = [];
         this.restored = 0;
         this.source = `Read from ${radio.label} at ${new Date().toLocaleTimeString()}`;
@@ -360,6 +365,7 @@ class Channels {
       const have = this.basePresets?.length ?? 0;
       this.remember();
       this.presets = r.presets.map((p, i) => ({ ...p, number: i + 1, ...(i < have ? { origin: i + 1 } : {}) }));
+      this.presetsLoaded = true;
       return true;
     } catch (e) {
       this.error = `${name}: ${(e as Error).message}`;
@@ -408,9 +414,11 @@ class Channels {
       }
       const { set: fresh, home: freshHome, presets: freshPresets, kept } = await this.backupRadio();
       const plan = writePlan(fresh, this.table);
-      // Range presets: only to a radio that gave them, and only when the table's differ from what it holds now.
+      // Range presets: only to a radio that gave them, only when the table holds some of its own (read, loaded from
+      // a file or added: a channels file alone, as Install's old data, never read them and says nothing about
+      // them, so the radio's stay), and only when the table's differ from what it holds now.
       const want = $state.snapshot(this.presets) as Preset[];
-      const presets = freshPresets ? presetsPlan(freshPresets, this.presetsAgainst(freshPresets, want)) : null;
+      const presets = freshPresets && this.presetsOwn ? presetsPlan(freshPresets, this.presetsAgainst(freshPresets, want)) : null;
       const drifted = (!!this.base && !sameJson(this.base, fresh)) || (!!this.basePresets && !!freshPresets && !sameJson(this.basePresets, freshPresets));
       // The home channel goes only when the table moved it (a swap or renumber here), and only where the radio's differs.
       const to = this.home ?? null;
@@ -506,7 +514,7 @@ class Channels {
       this.base = clone(back);
       this.baseHome = backHome;
       const cmp = presetFields;
-      const presetsSame = !backPresets || sameJson(backPresets.map(cmp), ($state.snapshot(this.presets) as Preset[]).map((p) => cmp(this.tidy(p))));
+      const presetsSame = !backPresets || !this.presetsOwn || sameJson(backPresets.map(cmp), ($state.snapshot(this.presets) as Preset[]).map((p) => cmp(this.tidy(p))));
       verified = !error && sameJson(back, this.table) && (this.home === undefined || backHome === this.home) && presetsSame;
       if (!verified) debugLog(`write: read back DIFFERS: ${readBackDiff(back, this.table)}${presetsSame ? "" : "; range presets differ"}${this.home !== undefined && backHome !== this.home ? `; home ${backHome} not ${this.home}` : ""}`);
       else debugLog("write: read back matches");
@@ -647,6 +655,12 @@ class Channels {
 
   /** The table's presets against what the radio holds now: when the radio's changed since the read (a preset added or
    *  deleted there), the ones read keep their place only where the radio still has the same one there. */
+  /** The table holds range presets of its own (read, loaded from a file, or added), so a write makes the radio's
+   *  match them; otherwise (a channels file alone) the radio's are left as they are, and not compared. */
+  private get presetsOwn(): boolean {
+    return this.basePresets !== null || this.presetsLoaded || this.presets.length > 0;
+  }
+
   private presetsAgainst(fresh: Preset[], want: Preset[]): Preset[] {
     const base = this.basePresets ?? [];
     return want.map((p) => {
@@ -815,6 +829,32 @@ class Channels {
     return n;
   }
 
+  /** console#206: copies of channels into the table, one undo. `sources`: channels (Ctrl/Cmd+V's, copied earlier) or
+   *  numbers in the table (Duplicate). Each goes at the first free number after its source (chancopy.ts), in the
+   *  source's zone while it has room. The new numbers, and what to tell (the radio full, a zone full), or "". */
+  duplicate(sources: Iterable<number | Channel>): { added: number[]; note: string } {
+    const src = [...sources]
+      .map((s) => (typeof s === "number" ? this.table.channels.find((c) => c.number === s) : s))
+      .filter((c): c is Channel => !!c)
+      .map((c) => clone($state.snapshot(c) as Channel));
+    if (!src.length) return { added: [], note: "" };
+    const max = P.limits.channels;
+    const r = copyChannels(
+      src,
+      this.table.channels.map((c) => c.number),
+      max,
+      this.zoneCounts(),
+      P.limits.zoneCap,
+    );
+    const notes: string[] = [];
+    if (!r.copies.length) return { added: [], note: `The radio holds ${max} channels and every number is used: delete one to make room for a copy.` };
+    if (r.left) notes.push(`The radio holds ${max} channels: copied ${r.copies.length} of ${src.length}.`);
+    if (r.noZone) notes.push(`${r.noZone === 1 ? "A copy's zone was" : `${r.noZone} copies' zones were`} full (${P.limits.zoneCap} channels at most): ${r.noZone === 1 ? "it is" : "they are"} in no zone.`);
+    this.remember();
+    this.table.channels = [...this.table.channels, ...r.copies].sort((a, b) => a.number - b.number);
+    return { added: r.copies.map((c) => c.number), note: notes.join(" ") };
+  }
+
   /** Channels out of the table (undoable): how many went. */
   deleteChannels(numbers: Iterable<number>): number {
     const gone = new Set(numbers);
@@ -974,15 +1014,16 @@ class Channels {
     this.table.zones[number - 1] = z;
   }
 
-  /** CHAN-12: a zone goes, its channels to no zone; the zones after it move up one (and their channels with them). */
-  deleteZone(number: number) {
-    const idx = number - 1;
+  /** CHAN-12: a zone goes, its channels to no zone, or with `withChannels` deleted with it (console#46; the home
+   *  channel and priority channels that named one cleared); the zones after it move up one (and their channels with
+   *  them). One undo either way; how many channels were deleted. */
+  deleteZone(number: number, withChannels = false): number {
     this.remember();
-    this.table.zones = this.table.zones.filter((_, i) => i !== idx).map((z, i) => ({ ...z, number: i + 1 }));
-    for (const c of this.table.channels) {
-      if (c.zone === idx) c.zone = null;
-      else if (c.zone !== null && c.zone > idx) c.zone -= 1;
-    }
+    const d = dropZone($state.snapshot(this.table.zones) as Zone[], $state.snapshot(this.table.channels) as Channel[], this.home, number, withChannels);
+    this.table.zones = d.zones;
+    this.table.channels = d.channels;
+    this.home = d.home;
+    return d.gone;
   }
 
   /** Every unwritten change dropped: back to what was read (an empty table when nothing was). Undoable. */
@@ -991,6 +1032,7 @@ class Channels {
     this.table = this.base ? clone(this.base) : { zones: [], channels: [] };
     this.home = this.baseHome;
     this.presets = clone(this.basePresets ?? []);
+    this.presetsLoaded = false;
     this.restored = 0;
     this.source = this.base ? "Changes discarded: the table as read" : "";
   }

@@ -15,6 +15,7 @@
     onselect,
     onopen,
     dragFrom,
+    movable = true,
     ongrab,
     onletgo,
     ondropon,
@@ -31,6 +32,8 @@
     onopen: () => void;
     /** The channel being dragged (by number), or null. */
     dragFrom: number | null;
+    /** The list is in number order, so a channel can be dragged or stepped to another number (console#120). */
+    movable?: boolean;
     ongrab: () => void;
     onletgo: () => void;
     /** The dragged channel dropped on this row: it takes this row's number. */
@@ -91,9 +94,12 @@
   const txEdit = (how: "tx" | "shift") => (e: Event) => (txErr = channels.editTx(c.number, how, (e.currentTarget as HTMLInputElement).value));
   const text = (k: keyof Channel) => (e: Event) => set(k, (e.currentTarget as HTMLInputElement).value as never);
 
-  // A click on the row itself (not on a field) opens the side panel.
+  // A click on the row itself (not on a field) opens the side panel. With Shift it ticks the rows from the last
+  // one ticked to this one, with Ctrl or Cmd it ticks or unticks this one (as NeonPlug), without opening it.
   function rowClick(e: MouseEvent) {
     if ((e.target as HTMLElement).closest("input, select, button, label")) return;
+    if (e.shiftKey) return onselect(true, true);
+    if (e.ctrlKey || e.metaKey) return onselect(!selected, false);
     onopen();
   }
 </script>
@@ -128,7 +134,7 @@
   <td class="num sticky2">
     <button
       class="grip"
-      draggable="true"
+      draggable={movable}
       ondragstart={grab}
       ondragend={() => {
         over = false;
@@ -136,7 +142,7 @@
       }}
       onkeydown={key}
       aria-label={`Move channel ${c.number}: drag, or ↑ ↓`}
-      title="Drag to move this channel (it takes the number it's dropped on), or focus here and press ↑ ↓">⠿</button
+      title={movable ? "Drag to move this channel (it takes the number it's dropped on), or focus here and press ↑ ↓" : "Sorted for viewing: sort by number to move channels"}>⠿</button
     >
     <button class="open" onclick={onopen} aria-label={`Details for channel ${c.number}`} title="All of this channel's fields">{c.number}</button>
   </td>

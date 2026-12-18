@@ -3,7 +3,7 @@
 // from). Airports, licensed sites and repeaters come tiled from data.ferritefw.dev (sites.svelte.ts, sitedata.ts). Turning entries into channels (numbers, zones, names,
 // ferrite's own checks) is the core's (core/src/library.rs).
 import { canLocate, here } from "./here";
-import { libraryAdd, parsePlace, slotTune, type LibraryAdded, type LibraryItem, type Place } from "./core";
+import { libraryAdd, loadCore, parsePlace, slotTune, type LibraryAdded, type LibraryItem, type Place } from "./core";
 import { activeSlotOf, radioPlace } from "./radioplace";
 import { channels } from "./channels.svelte";
 import { radio } from "./radio.svelte";
@@ -76,7 +76,8 @@ class Library {
 
   /**
    * The fixed sets for `region` (default: the connected radio's, else the one shown last): its file and OTHER's from
-   * data.ferritefw.dev (or the copies kept from the last fetch), else the bundled US and Canada list.
+   * data.ferritefw.dev (or the copies kept from the last fetch), OTHER's alone when the region has no file, else the
+   * bundled US and Canada list.
    */
   async loadFixed(region?: Region) {
     const r = region ?? radioRegion(radio.info?.region) ?? this.fixedRegion;
@@ -95,7 +96,10 @@ class Library {
           const { text, kept } = await sites.client.fixed(x);
           return { file: parseRegion(text, x), kept };
         };
-        const [mine, other] = await Promise.all([one(r), r === "OTHER" ? null : one("OTHER")]);
+        // A region with no file of its own yet (China, Latin America and the Philippines, added on the radio before
+        // data.ferritefw.dev has their sets): OTHER's alone, not the bundled US and Canada list.
+        const [mine, other] = await Promise.all([r === "OTHER" ? one(r) : one(r).catch(() => null), r === "OTHER" ? null : one("OTHER")]);
+        if (!mine) return { sets: [...other!.file.sets], splits: [], kept: other!.kept };
         return { sets: combine(mine.file, other?.file ?? null), splits: mine.file.splits ?? [], kept: mine.kept || !!other?.kept };
       });
       if (this.fixedRegion !== r) return;
@@ -114,11 +118,22 @@ class Library {
     }
   }
 
-  show(tab: Library["tab"] = this.tab) {
+  /** The dialog opens once the wasm core has loaded (console#203): its parts read `P.limits`, which is unset until
+   *  then. A core that fails to load opens nothing (the page's banner says why). */
+  private async openOnceCoreUp() {
+    try {
+      await loadCore();
+    } catch {
+      return;
+    }
+    this.open = true;
+  }
+
+  show(tab: Library["tab"] = this.tab): Promise<void> {
     this.error = "";
     this.mode = "add";
     this.tab = tab;
-    this.open = true;
+    return this.openOnceCoreUp();
   }
 
   /** "add" (Channels' Add channels) or "tune" (Live View's Tune from map: Near me's map, a click tunes the radio). */
@@ -134,7 +149,7 @@ class Library {
     this.mode = "tune";
     this.tab = "near";
     this.view = "map";
-    this.open = true;
+    return this.openOnceCoreUp();
   }
 
   /**

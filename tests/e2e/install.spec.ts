@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { allowUnsigned, expect, noPick, onRadio, shot, test } from "./helpers";
+import { allowUnsigned, expect, noPick, onRadio, resetFake, shot, test } from "./helpers";
 import { ferriteDir } from "./procs";
 
 test.skip(onRadio(), "the fakes run on the simulator only");
@@ -19,26 +19,10 @@ test.setTimeout(150_000);
 // test on this worker gets the simulator back.
 test.afterEach(async ({ page }) => {
   await page.goto("about:blank");
-  const url = process.env.FERRITE_E2E_BRIDGE!;
-  for (let tries = 0; tries < 20; tries++) {
-    const ok = await new Promise<boolean>((done) => {
-      const ws = new WebSocket(url);
-      ws.onmessage = (m) => {
-        if (typeof m.data !== "string") return;
-        const msg = JSON.parse(m.data);
-        if (msg.bridge) ws.send(JSON.stringify({ reset_fake: true }));
-        else if (msg.reset) {
-          ws.close();
-          done(true);
-        }
-      };
-      ws.onerror = () => done(false);
-      ws.onclose = () => done(false);
-    });
-    if (ok) return;
-    await new Promise((r) => setTimeout(r, 250)); // the page's connection is still closing
-  }
-  throw new Error("the bridge's fake didn't reset");
+  // The fake's mode back to plain: a later spec on this worker connects to the simulator as usual (a mode left with
+  // no_hello or stock_ack would leave its HELLO unanswered).
+  if (modeFile()) setMode({});
+  await resetFake();
 });
 
 const modeFile = () => process.env.FERRITE_E2E_FAKEBOOT ?? "";
@@ -50,7 +34,7 @@ const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
 function setMode(m: Record<string, unknown>) {
   writeFileSync(modeFile(), JSON.stringify({ deaf_ms: 300, ...m }));
-  for (const f of ["mode.result.json", "mode.results.json", "mode.restore.json", "mode.dump.json"]) if (existsSync(join(dir(), f))) rmSync(join(dir(), f));
+  for (const f of ["mode.result.json", "mode.results.json", "mode.restore.json", "mode.dump.json", "mode.stock.json"]) if (existsSync(join(dir(), f))) rmSync(join(dir(), f));
 }
 
 /** A chip: noise, a non-blank calibration sector, a stretch of text (fdumpz's DEFLATE chunks) and one erased
@@ -124,6 +108,8 @@ const named = (uid: string) => `rt950pro-backup-${uid.replaceAll(" ", "")}-20261
 /** `picker`: a stand-in for Chrome's save dialog that counts its writes; otherwise none (the download). `at`: the
  * Install wizard (#install) or the Back to stock page. */
 async function open(page: Page, picker = false, at: "install" | "restore" = "install") {
+  // An earlier spec on this worker (firmware.spec's update) may have left a REBOOT remembered: no_hello must hold.
+  await resetFake();
   await page.addInitScript((fake) => {
     const w = window as unknown as Record<string, unknown>;
     if (!fake) {
@@ -193,6 +179,43 @@ test("install: the backup finishes and its save step shows by itself; the radio 
   await expect(wizard(page).getByRole("button", { name: "Save the backup…" })).toBeVisible({ timeout: 90_000 });
   await expect(cards).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("ferrite-console-radio"))).toBe("rt950");
+});
+
+/** A REBOOT through the worker's bridge, as firmware.spec's update sends one (LINK-24); the bridge remembers it. */
+async function rebootThroughBridge() {
+  const body = [0x21, 1]; // REBOOT, seq 1
+  let c = 0xffff; // CRC-16/CCITT-FALSE, the link's
+  for (const x of body) {
+    c ^= x << 8;
+    for (let i = 0; i < 8; i++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff;
+  }
+  const raw = [...body, c & 0xff, c >> 8];
+  const cobs: number[] = [];
+  let block: number[] = [];
+  for (const x of raw)
+    if (x === 0) cobs.push(block.length + 1, ...block), (block = []);
+    else block.push(x);
+  cobs.push(block.length + 1, ...block, 0);
+  await new Promise<void>((done, fail) => {
+    const ws = new WebSocket(process.env.FERRITE_E2E_BRIDGE!);
+    ws.onmessage = (m) => {
+      if (typeof m.data !== "string" || !JSON.parse(m.data).bridge) return;
+      ws.send(new Uint8Array(cobs));
+      setTimeout(() => (ws.close(), done()), 1000);
+    };
+    ws.onerror = () => fail(new Error("the bridge refused the connection"));
+  });
+}
+
+// An update earlier on this worker (firmware.spec) REBOOTed the simulator through the bridge; the bridge kept that
+// REBOOT, so the next Install's radio answered HELLO as Ferrite despite no_hello and Back up stayed off (the
+// 0.9.13 e2e runs: install tests timing out on "Back up the radio" behind "This radio runs Ferrite").
+test("install: an update earlier on this worker doesn't make the next radio answer as Ferrite", async ({ page }) => {
+  await rebootThroughBridge();
+  await serveRelease(page);
+  await open(page);
+  await expect(wizard(page).getByText(/This radio runs Ferrite/)).toHaveCount(0);
+  await expect(wizard(page).getByRole("button", { name: "Back up the radio" })).toBeEnabled({ timeout: 20_000 });
 });
 
 test("install: back up, save, install; no SSB file asked for", async ({ page }, info) => {
@@ -301,6 +324,41 @@ test("install: the website's release comes from the feed (ferrite#293)", async (
   await expect(page.locator('[data-k="release"]')).toContainText("Ferrite v9.8.7");
   await expect(page.locator('[data-k="release"]')).toContainText("from ferritefw.dev");
   await expect(page.getByText("No Ferrite image")).toHaveCount(0);
+});
+
+/** A file picked under Advanced while the website's release is still downloading stays the one Install sends: the
+ *  release that lands after it doesn't replace it (a radio got ferritefw.dev's 0.9.10 instead of the picked test
+ *  image, Dec 7, 2026). */
+test("install: a file picked before the website's release lands stays picked", async ({ page }) => {
+  const ffw = feedFfw(ferriteBtf);
+  await page.route("**/firmware/**", (route: Route) => {
+    const name = route.request().url().split("/firmware/")[1].split("?")[0];
+    if (name === "manifest.json") return route.fulfill({ json: { reader: { version: "reader", file: "reader-test.btf", sha256: sha(readerBtf) } } });
+    return name === "reader-test.btf" ? route.fulfill({ body: readerBtf, contentType: "application/octet-stream" }) : route.fulfill({ status: 404 });
+  });
+  await page.route("https://ferritefw.dev/releases/latest.json*", (route: Route) =>
+    route.fulfill({
+      json: {
+        format: "ferrite-feed-1",
+        ferrite: { version: "v9.8.7", protocol: 1, file: "ferrite-9.8.7.ffw", url: "https://ferritefw.dev/releases/ferrite-9.8.7.ffw", sha256: sha(ffw) },
+        console: { version: "0.0.1" },
+      },
+    }),
+  );
+  let land!: () => void;
+  const landed = new Promise<void>((ok) => (land = ok));
+  await page.route("https://ferritefw.dev/releases/ferrite-9.8.7.ffw*", async (route: Route) => {
+    await landed; // the download takes a while: the owner picks a file meanwhile
+    await route.fulfill({ body: ffw, contentType: "application/octet-stream" });
+  });
+  await open(page);
+  await allowUnsigned(page);
+  await page.getByLabel("Ferrite file").setInputFiles({ name: "picked.btf", mimeType: "application/octet-stream", buffer: Buffer.from(ferriteBtf) });
+  await expect(page.locator('p[data-k="release"]')).toContainText("picked.btf");
+  land();
+  await expect.poll(async () => (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n")).toContain("the release arrived after a picked file: the file stays");
+  await expect(page.locator('p[data-k="release"]')).toContainText("picked.btf");
+  await expect(page.locator('p[data-k="release"]')).not.toContainText("from ferritefw.dev");
 });
 
 test("install: no bundled release and the feed offline: said, a file still works (ferrite#293)", async ({ page }) => {
@@ -483,6 +541,29 @@ test("install: a radio that answers as Ferrite goes to Update, nothing written",
   expect(log).toContain("answered: Update");
 });
 
+/** console#158: a Radioddity Trivox on its own firmware (V1.00) ACKs the programming hello (PROGRAMBT9000U) and then
+ *  ignores UPDATE, so it never restarts into its bootloader (the bridge's "stock_ack"). The backup must not hang: within
+ *  its wait it asks for the bootloader by hand (the two lower side keys), then stops with the same advice. */
+test("install: a radio that ACKs the programming hello but ignores UPDATE is asked to start its bootloader by hand", async ({ page }) => {
+  test.setTimeout(150_000);
+  const flashPath = join(dir(), "flash.bin");
+  writeFileSync(flashPath, chip());
+  setMode({ flash: flashPath, no_hello: true, stock_ack: true });
+  const seen = join(dir(), "mode.stock.json");
+  await serveRelease(page);
+  await open(page);
+  const w = wizard(page);
+  await w.getByRole("button", { name: "Back up the radio" }).click();
+  await expect(w.locator("p.msg")).toContainText("Turn the radio off, then hold the two lower side keys and turn it on.", { timeout: 15_000 });
+  // Console sent the hello, had its ACK, and asked for UPDATE (the radio just doesn't act on it).
+  const got = JSON.parse(readFileSync(seen, "utf8"));
+  expect(got.PROGRAMBT9000U).toBeGreaterThanOrEqual(1);
+  expect(got.UPDATE).toBeGreaterThanOrEqual(1);
+  // The wait (install.svelte.ts BOOT_WAIT_MS, 60 s) ends with the same advice, not a hang.
+  await expect(w.getByRole("alert")).toContainText("hold the two lower side keys, turn it on, then start this step again", { timeout: 80_000 });
+  expect(existsSync(join(dir(), "mode.results.json"))).toBe(false); // nothing flashed
+});
+
 /** BACKUP-1.6 (Alex, Dec 6): a radio started in update mode answers no HELLO whatever it runs: Install asks a Ferrite
  *  radio to be started normally first, and goes on only when told. */
 test("install: a radio already in update mode is asked to start normally if it runs Ferrite", async ({ page }) => {
@@ -524,6 +605,9 @@ test("install: old Ferrite data on a radio not running Ferrite is erased, once t
   const left = w.locator('[data-k="leftover"]');
   await expect(left).toContainText("Old Ferrite data is on this radio's chip and will be erased");
   await expect(left).toContainText("If this radio runs Ferrite and works, stop here");
+  // console#177: a header alone holds nothing to recover: said plainly, and the install goes on
+  await expect(left.locator('[data-k="recovered-none"]')).toContainText("holds no channels, zones, settings or contacts Console can read. Ferrite installs as usual.");
+  await expect(left.getByRole("button", { name: "Save as codeplug…" })).toHaveCount(0);
   const go = w.getByRole("button", { name: "Erase old data and install" });
   await expect(go).toBeDisabled(); // never the default
   await expect(w.locator('[data-k="install-block"]')).toContainText("Tick the box");
@@ -539,6 +623,69 @@ test("install: old Ferrite data on a radio not running Ferrite is erased, once t
   expect(rr.cal_untouched).toBe(true);
   const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
   expect(log).toContain("install: clean start: Ferrite sent");
+});
+
+/** console#177: the old Ferrite data the clean install clears is read from the backup first (Ferrite's own record
+ *  code, CRCs checked; a layout 2 chip through migration): one line of what was found, Save as codeplug (Console's
+ *  usual .ferrite), and after the install the same offer with Put it back on the radio. */
+test("install: old Ferrite data in the backup is recovered, saved as a codeplug and offered back after the install", async ({ page }) => {
+  const flash = chip();
+  readFileSync(new URL("./fixtures/layout2-chip.bin", import.meta.url)).copy(flash, 0x02c000); // layout 2's data, its header first
+  const flashPath = join(dir(), "flash-recover.bin");
+  writeFileSync(flashPath, flash);
+  setMode({ flash: flashPath });
+  await serveRelease(page);
+  await open(page);
+  const w = wizard(page);
+  await backUp(page);
+  await Promise.all([page.waitForEvent("download"), w.getByRole("button", { name: "Save the backup…" }).click()]);
+  await w.getByRole("button", { name: "I have saved it" }).click();
+  const rec = w.locator('[data-k="leftover"] [data-k="recovered"]');
+  await expect(rec.locator('[data-k="recovered-found"]')).toHaveText(
+    "Found in the backup: 1000 channels, 7 zones, the settings and 3 contacts. Console can put it back after the install.",
+  );
+  await expect(rec.locator('[data-k="recovered-notes"]')).toContainText("Zone 5 had no name (deleted on the radio): it's named Zone 5 now.");
+  const [dl] = await Promise.all([page.waitForEvent("download"), rec.getByRole("button", { name: "Save as codeplug…" }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^radio-recovered-\d{8}-\d{4}\.ferrite$/);
+  const files = await readZip(new Uint8Array(readFileSync(await dl.path())));
+  const m = JSON.parse(new TextDecoder().decode(files.get("manifest.json")!));
+  expect(m.parts).toEqual(["channels", "settings", "contacts"]);
+  const ch = JSON.parse(new TextDecoder().decode(files.get("channels.json")!));
+  expect([ch.channels.length, ch.zones.length]).toEqual([1000, 7]);
+  const ct = JSON.parse(new TextDecoder().decode(files.get("contacts.json")!));
+  expect(ct.contacts.map((c: { call: string }) => c.call)).toEqual(["VA7XYZ-9", "VE7AAA", "VE7ABC"]);
+  const st = JSON.parse(new TextDecoder().decode(files.get("settings.json")!));
+  expect(st.format).toBe("ferrite-console-settings");
+  await expect(rec.locator('[data-k="recovered-note"]')).toContainText("channels (1000) and zones (7), settings, contacts (3)");
+  await w.locator('[data-k="erase-ok"]').check();
+  await w.getByRole("button", { name: "Erase old data and install" }).click();
+  await expect(page.getByRole("region", { name: "Installed" })).toContainText("The radio runs Ferrite v", { timeout: 90_000 });
+  const done = w.locator('[data-k="recovered"]');
+  await expect(done.locator('[data-k="recovered-found"]')).toHaveText("Found in the backup: 1000 channels, 7 zones, the settings and 3 contacts.");
+  await expect(done.getByRole("button", { name: "Save as codeplug…" })).toBeVisible();
+  const back = done.getByRole("button", { name: "Put it back on the radio" });
+  await expect(back).toBeVisible();
+  // Connected as usual after the install: Channels opens with the usual write (a fresh read, the changes, confirm)
+  await expect(back).toBeEnabled({ timeout: 30_000 });
+  await back.click();
+  await expect(w).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/channels$/);
+  await expect(page.getByRole("dialog")).toContainText("Backup kept in Console until it closes", { timeout: 30_000 });
+  // The old data has no range presets part and Console never read the radio's: the write leaves the radio's
+  // range presets alone (it planned deleting every one, and the worker's later presets tests found none).
+  expect(await page.evaluate(() => (window as any).ferrite.channels.write?.presets ?? null)).toBeNull();
+  await expect(page.getByRole("dialog")).not.toContainText(/preset/i);
+  await page.getByRole("dialog").getByRole("button", { name: /^Write \d+ changes?$/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Read back: the radio holds the table.", { timeout: 60_000 });
+  const log = (await page.evaluate(() => (window as any).ferrite.debugLines())).join("\n");
+  expect(log).toContain("backup: old Ferrite data: layout 2, 1000 channels, 7 zones, settings yes, 3 contacts");
+  // The worker's simulator as it was (LINK-21.2's Put the radio back): later tests on this worker read its own
+  // table, not the recovered one (reorder.spec found its free numbers taken).
+  await page.getByRole("dialog").getByRole("button", { name: "Put the radio back" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Backup kept in Console until it closes", { timeout: 30_000 });
+  await expect(page.getByRole("dialog")).not.toContainText(/preset/i);
+  await page.getByRole("dialog").getByRole("button", { name: /^Write \d+ changes?$/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Read back: the radio holds the table.", { timeout: 60_000 });
 });
 
 /** BACKUP-2.3 (Alex, Dec 6): Start fresh on a radio that answers as Ferrite: behind a barrier (a codeplug offered

@@ -15,7 +15,7 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | aho-corasick | 1.1.5 | Unlicense OR MIT | MIT |
 | alloc-no-stdlib | 3.0.0 | BSD-3-Clause | BSD-3-Clause |
 | alloc-stdlib | 0.3.0 | BSD-3-Clause | BSD-3-Clause |
-| anyhow | 1.0.104 | MIT OR Apache-2.0 | MIT |
+| anyhow | 1.0.105 | MIT OR Apache-2.0 | MIT |
 | ashpd | 0.11.1 | MIT | MIT |
 | async-broadcast | 0.7.2 | MIT OR Apache-2.0 | MIT |
 | atk | 0.18.2 | MIT | MIT |
@@ -32,11 +32,11 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | block2 | 0.6.2 | MIT | MIT |
 | bluez-async | 0.8.2 | MIT OR Apache-2.0 | MIT |
 | bluez-generated | 0.4.0 | MIT OR Apache-2.0 | MIT |
-| brotli | 9.0.0 | BSD-3-Clause AND MIT | BSD-3-Clause AND MIT |
-| brotli-decompressor | 6.0.1 | BSD-3-Clause/MIT | MIT |
+| brotli | 9.1.5 | BSD-3-Clause AND MIT | BSD-3-Clause AND MIT |
+| brotli-decompressor | 6.4.2 | BSD-3-Clause/MIT | MIT |
 | bs58 | 0.5.1 | MIT/Apache-2.0 | MIT |
 | btleplug | 0.11.8 | MIT/Apache-2.0/BSD-3-Clause | MIT |
-| bytes | 1.12.1 | MIT | MIT |
+| bytes | 1.12.2 | MIT | MIT |
 | cairo-rs | 0.18.5 | MIT | MIT |
 | cairo-sys-rs | 0.18.2 | MIT | MIT |
 | camino | 1.2.6 | MIT OR Apache-2.0 | MIT |
@@ -47,25 +47,24 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 | MIT |
 | chrono | 0.4.45 | MIT OR Apache-2.0 | MIT |
 | const-oid | 0.10.3 | Apache-2.0 OR MIT | MIT |
-| constant_time_eq | 0.6.1 | CC0-1.0 OR MIT-0 OR Apache-2.0 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
-| cookie | 0.18.2 | MIT OR Apache-2.0 | MIT |
+| constant_time_eq | 0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
+| cookie | 0.18.3 | MIT OR Apache-2.0 | MIT |
 | core-foundation | 0.10.1 | MIT OR Apache-2.0 | MIT |
 | core-foundation | 0.9.4 | MIT OR Apache-2.0 | MIT |
 | core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 | MIT |
 | core-graphics | 0.25.0 | MIT OR Apache-2.0 | MIT |
 | core-graphics-types | 0.2.0 | MIT OR Apache-2.0 | MIT |
-| cpufeatures | 0.3.2 | MIT OR Apache-2.0 | MIT |
-| crc32fast | 1.5.3 | MIT OR Apache-2.0 | MIT |
+| cpufeatures | 0.3.1 | MIT OR Apache-2.0 | MIT |
+| crc32fast | 1.5.6 | MIT OR Apache-2.0 | MIT |
 | crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 | MIT |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | MIT |
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 | MIT |
 | cssparser | 0.37.0 | MPL-2.0 | MPL-2.0 |
-| ctor | 1.0.13 | Apache-2.0 OR MIT | MIT |
+| ctor | 1.0.14 | Apache-2.0 OR MIT | MIT |
 | dashmap | 6.2.1 | MIT | MIT |
 | data-encoding | 2.11.1 | MIT | MIT |
 | dbus | 0.9.12 | Apache-2.0/MIT | MIT |
 | dbus-tokio | 0.7.6 | Apache-2.0/MIT | MIT |
-| defmt | 1.2.0 | MIT OR Apache-2.0 | MIT |
 | deranged | 0.5.9 | MIT OR Apache-2.0 | MIT |
 | derive_more | 2.1.1 | MIT | MIT |
 | digest | 0.11.3 | MIT OR Apache-2.0 | MIT |
@@ -86,27 +85,27 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | endi | 1.1.1 | MIT | MIT |
 | enumflags2 | 0.7.12 | MIT OR Apache-2.0 | MIT |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT | MIT |
-| erased-serde | 0.4.10 | MIT OR Apache-2.0 | MIT |
-| errno | 0.3.14 | MIT OR Apache-2.0 | MIT |
+| erased-serde | 0.4.11 | MIT OR Apache-2.0 | MIT |
+| errno | 0.3.15 | MIT OR Apache-2.0 | MIT |
 | event-listener | 5.4.2 | Apache-2.0 OR MIT | MIT |
 | event-listener-strategy | 0.5.4 | Apache-2.0 OR MIT | MIT |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT | MIT |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 | MIT |
 | field-offset | 0.3.6 | MIT OR Apache-2.0 | MIT |
-| filetime | 0.2.29 | MIT/Apache-2.0 | MIT |
-| flate2 | 1.1.10 | MIT OR Apache-2.0 | MIT |
+| filetime | 0.2.30 | MIT/Apache-2.0 | MIT |
+| flate2 | 1.1.11 | MIT OR Apache-2.0 | MIT |
 | flume | 0.12.0 | Apache-2.0/MIT | MIT |
 | fnv | 1.0.7 | Apache-2.0 / MIT | MIT |
 | foldhash | 0.2.0 | Zlib | Zlib |
 | foreign-types | 0.5.0 | MIT/Apache-2.0 | MIT |
 | foreign-types-shared | 0.3.1 | MIT/Apache-2.0 | MIT |
-| form_urlencoded | 1.2.2 | MIT OR Apache-2.0 | MIT |
+| form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | MIT |
 | futures | 0.3.34 | MIT OR Apache-2.0 | MIT |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 | MIT |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 | MIT |
 | futures-executor | 0.3.34 | MIT OR Apache-2.0 | MIT |
 | futures-io | 0.3.34 | MIT OR Apache-2.0 | MIT |
-| futures-lite | 2.6.1 | Apache-2.0 OR MIT | MIT |
+| futures-lite | 2.7.0 | Apache-2.0 OR MIT | MIT |
 | futures-sink | 0.3.34 | MIT OR Apache-2.0 | MIT |
 | futures-task | 0.3.34 | MIT OR Apache-2.0 | MIT |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 | MIT |
@@ -119,7 +118,7 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | gdkx11-sys | 0.18.2 | MIT | MIT |
 | getrandom | 0.2.17 | MIT OR Apache-2.0 | MIT |
 | getrandom | 0.3.4 | MIT OR Apache-2.0 | MIT |
-| getrandom | 0.4.3 | MIT OR Apache-2.0 | MIT |
+| getrandom | 0.4.4 | MIT OR Apache-2.0 | MIT |
 | gio | 0.18.4 | MIT | MIT |
 | gio-sys | 0.18.1 | MIT | MIT |
 | glib | 0.18.5 | MIT | MIT |
@@ -130,27 +129,27 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | gtk-sys | 0.18.2 | MIT | MIT |
 | hashbrown | 0.12.3 | MIT OR Apache-2.0 | MIT |
 | hashbrown | 0.14.5 | MIT OR Apache-2.0 | MIT |
-| hashbrown | 0.17.1 | MIT OR Apache-2.0 | MIT |
+| hashbrown | 0.17.2 | MIT OR Apache-2.0 | MIT |
 | heck | 0.5.0 | MIT OR Apache-2.0 | MIT |
 | hex | 0.4.3 | MIT OR Apache-2.0 | MIT |
 | hidapi | 2.6.7 | MIT | MIT |
 | html5ever | 0.39.0 | MIT OR Apache-2.0 | MIT |
-| http | 1.5.0 | MIT OR Apache-2.0 | MIT |
+| http | 1.6.0 | MIT OR Apache-2.0 | MIT |
 | http-body | 1.1.0 | MIT | MIT |
 | http-body-util | 0.1.5 | MIT | MIT |
 | httparse | 1.10.1 | MIT OR Apache-2.0 | MIT |
-| hybrid-array | 0.4.16 | MIT OR Apache-2.0 | MIT |
-| hyper | 1.12.0 | MIT | MIT |
+| hybrid-array | 0.4.15 | MIT OR Apache-2.0 | MIT |
+| hyper | 1.13.1 | MIT | MIT |
 | hyper-rustls | 0.27.10 | Apache-2.0 OR ISC OR MIT | MIT |
 | hyper-util | 0.1.21 | MIT | MIT |
 | iana-time-zone | 0.1.65 | MIT OR Apache-2.0 | MIT |
-| icu_collections | 2.3.0 | Unicode-3.0 | Unicode-3.0 |
-| icu_locale_core | 2.3.0 | Unicode-3.0 | Unicode-3.0 |
-| icu_normalizer | 2.3.0 | Unicode-3.0 | Unicode-3.0 |
-| icu_normalizer_data | 2.3.0 | Unicode-3.0 | Unicode-3.0 |
-| icu_properties | 2.3.0 | Unicode-3.0 | Unicode-3.0 |
-| icu_properties_data | 2.3.0 | Unicode-3.0 | Unicode-3.0 |
-| icu_provider | 2.3.1 | Unicode-3.0 | Unicode-3.0 |
+| icu_collections | 2.4.0 | Unicode-3.0 | Unicode-3.0 |
+| icu_locale_core | 2.4.0 | Unicode-3.0 | Unicode-3.0 |
+| icu_normalizer | 2.4.0 | Unicode-3.0 | Unicode-3.0 |
+| icu_normalizer_data | 2.4.0 | Unicode-3.0 | Unicode-3.0 |
+| icu_properties | 2.4.0 | Unicode-3.0 | Unicode-3.0 |
+| icu_properties_data | 2.4.0 | Unicode-3.0 | Unicode-3.0 |
+| icu_provider | 2.4.0 | Unicode-3.0 | Unicode-3.0 |
 | idna | 1.1.0 | MIT OR Apache-2.0 | MIT |
 | idna_adapter | 1.2.2 | Apache-2.0 OR MIT | MIT |
 | if-addrs | 0.15.0 | MIT OR BSD-3-Clause | MIT |
@@ -158,15 +157,19 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | indexmap | 2.14.2 | Apache-2.0 OR MIT | MIT |
 | infer | 0.22.0 | MIT | MIT |
 | io-kit-sys | 0.4.1 | MIT / Apache-2.0 | MIT |
-| ipnet | 2.12.2 | MIT OR Apache-2.0 | MIT |
+| ipnet | 2.12.3 | MIT OR Apache-2.0 | MIT |
 | itertools | 0.14.0 | MIT OR Apache-2.0 | MIT |
-| itoa | 1.0.18 | MIT OR Apache-2.0 | MIT |
+| itoa | 1.0.19 | MIT OR Apache-2.0 | MIT |
 | javascriptcore-rs | 1.1.2 | MIT | MIT |
 | javascriptcore-rs-sys | 1.1.1 | MIT | MIT |
-| jiff | 0.2.38 | Unlicense OR MIT | MIT |
-| jiff-core | 0.1.1 | Unlicense OR MIT | MIT |
-| jiff-tzdb | 0.1.9 | Unlicense OR MIT | MIT |
+| jiff | 0.2.46 | Unlicense OR MIT | MIT |
+| jiff | 1.1.1 | Unlicense OR MIT | MIT |
+| jiff-core | 0.1.8 | Unlicense OR MIT | MIT |
+| jiff-core | 1.1.1 | Unlicense OR MIT | MIT |
+| jiff-tzdb | 0.1.10 | Unlicense OR MIT | MIT |
+| jiff-tzdb | 1.0.0 | Unlicense OR MIT | MIT |
 | jiff-tzdb-platform | 0.1.3 | Unlicense OR MIT | MIT |
+| jiff-tzdb-platform | 1.0.0 | Unlicense OR MIT | MIT |
 | json-patch | 4.2.0 | MIT/Apache-2.0 | MIT |
 | jsonptr | 0.7.1 | MIT OR Apache-2.0 | MIT |
 | keyboard-types | 0.8.3 | MIT OR Apache-2.0 | MIT |
@@ -175,22 +178,23 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | libc | 0.2.191 | MIT OR Apache-2.0 | MIT |
 | libdbus-sys | 0.2.7 | Apache-2.0/MIT | MIT |
 | libloading | 0.7.4 | ISC | ISC |
+| libloading | 0.8.9 | ISC | ISC |
 | libudev | 0.3.0 | MIT | MIT |
 | libudev-sys | 0.1.4 | MIT | MIT |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT |
 | litemap | 0.8.3 | Unicode-3.0 | Unicode-3.0 |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 | MIT |
-| log | 0.4.34 | MIT OR Apache-2.0 | MIT |
+| log | 0.4.35 | MIT OR Apache-2.0 | MIT |
 | mach2 | 0.4.3 | BSD-2-Clause OR MIT OR Apache-2.0 | MIT |
 | markup5ever | 0.39.0 | MIT OR Apache-2.0 | MIT |
 | mdns-sd | 0.23.0 | Apache-2.0 OR MIT | MIT |
-| memchr | 2.8.3 | Unlicense OR MIT | MIT |
+| memchr | 2.8.4 | Unlicense OR MIT | MIT |
 | memoffset | 0.9.1 | MIT | MIT |
-| mime | 0.3.17 | MIT OR Apache-2.0 | MIT |
+| mime | 0.3.18 | MIT OR Apache-2.0 | MIT |
 | minisign-verify | 0.3.0 | MIT | MIT |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 | MIT |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | MIT |
-| mio | 1.2.4 | MIT | MIT |
+| mio | 1.2.5 | MIT | MIT |
 | muda | 0.20.0 | Apache-2.0 OR MIT | MIT |
 | new_debug_unreachable | 1.0.6 | MIT | MIT |
 | nix | 0.26.4 | MIT | MIT |
@@ -226,8 +230,8 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 | MIT |
 | phf | 0.13.1 | MIT | MIT |
 | phf_shared | 0.13.1 | MIT | MIT |
-| pin-project-lite | 0.2.17 | Apache-2.0 OR MIT | MIT |
-| plist | 1.10.2 | MIT | MIT |
+| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT | MIT |
+| plist | 1.10.5 | MIT | MIT |
 | png | 0.18.1 | MIT OR Apache-2.0 | MIT |
 | potential_utf | 0.1.6 | Unicode-3.0 | Unicode-3.0 |
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 | MIT |
@@ -243,15 +247,15 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | rand_core | 0.9.5 | MIT OR Apache-2.0 | MIT |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib | MIT |
 | ref-cast | 1.0.27 | MIT OR Apache-2.0 | MIT |
-| regex | 1.13.1 | MIT OR Apache-2.0 | MIT |
-| regex-automata | 0.4.18 | MIT OR Apache-2.0 | MIT |
-| regex-syntax | 0.8.11 | MIT OR Apache-2.0 | MIT |
+| regex | 1.13.2 | MIT OR Apache-2.0 | MIT |
+| regex-automata | 0.4.19 | MIT OR Apache-2.0 | MIT |
+| regex-syntax | 0.8.12 | MIT OR Apache-2.0 | MIT |
 | reqwest | 0.13.5 | MIT OR Apache-2.0 | MIT |
 | rfd | 0.15.4 | MIT | MIT |
 | ring | 0.17.14 | Apache-2.0 AND ISC | Apache-2.0 AND ISC |
-| rustc-hash | 2.1.3 | Apache-2.0 OR MIT | MIT |
-| rustix | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT |
-| rustls | 0.23.46 | Apache-2.0 OR ISC OR MIT | MIT |
+| rustc-hash | 2.1.4 | Apache-2.0 OR MIT | MIT |
+| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT |
+| rustls | 0.23.48 | Apache-2.0 OR ISC OR MIT | MIT |
 | rustls-native-certs | 0.8.5 | Apache-2.0 OR ISC OR MIT | MIT |
 | rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 | MIT |
 | rustls-platform-verifier | 0.7.1 | MIT OR Apache-2.0 | MIT |
@@ -266,22 +270,22 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | security-framework-sys | 2.17.0 | MIT OR Apache-2.0 | MIT |
 | selectors | 0.38.0 | MPL-2.0 | MPL-2.0 |
 | semver | 1.0.28 | MIT OR Apache-2.0 | MIT |
-| serde | 1.0.229 | MIT OR Apache-2.0 | MIT |
+| serde | 1.0.230 | MIT OR Apache-2.0 | MIT |
 | serde-untagged | 0.1.9 | MIT OR Apache-2.0 | MIT |
 | serde-xml-rs | 0.8.2 | MIT | MIT |
-| serde_core | 1.0.229 | MIT OR Apache-2.0 | MIT |
-| serde_json | 1.0.154 | MIT OR Apache-2.0 | MIT |
-| serde_spanned | 1.1.2 | MIT OR Apache-2.0 | MIT |
-| serde_with | 3.24.0 | MIT OR Apache-2.0 | MIT |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 | MIT |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | MIT |
+| serde_spanned | 1.1.3 | MIT OR Apache-2.0 | MIT |
+| serde_with | 3.25.0 | MIT OR Apache-2.0 | MIT |
 | serialize-to-javascript | 0.1.2 | MIT OR Apache-2.0 | MIT |
 | serialport | 4.10.1 | MPL-2.0 | MPL-2.0 |
 | servo_arc | 0.4.3 | MIT OR Apache-2.0 | MIT |
 | sha1 | 0.11.0 | MIT OR Apache-2.0 | MIT |
-| signal-hook-registry | 1.4.8 | MIT OR Apache-2.0 | MIT |
+| signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 | MIT |
 | simd-adler32 | 0.3.10 | MIT | MIT |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 | MIT |
 | slab | 0.4.12 | MIT | MIT |
-| smallvec | 1.16.3 | MIT OR Apache-2.0 | MIT |
+| smallvec | 1.16.6 | MIT OR Apache-2.0 | MIT |
 | socket-pktinfo | 0.4.3 | MIT | MIT |
 | socket2 | 0.6.5 | MIT OR Apache-2.0 | MIT |
 | softbuffer | 0.4.8 | MIT OR Apache-2.0 | MIT |
@@ -293,34 +297,34 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | string_cache | 0.9.0 | MIT OR Apache-2.0 | MIT |
 | subtle | 2.6.1 | BSD-3-Clause | BSD-3-Clause |
 | swift-rs | 1.0.9 | MIT OR Apache-2.0 | MIT |
-| syn | 3.0.9 | MIT OR Apache-2.0 | MIT |
-| sync_wrapper | 1.0.2 | Apache-2.0 | Apache-2.0 |
+| syn | 3.0.10 | MIT OR Apache-2.0 | MIT |
+| sync_wrapper | 1.0.3 | Apache-2.0 | Apache-2.0 |
 | system-configuration | 0.7.0 | MIT OR Apache-2.0 | MIT |
 | system-configuration-sys | 0.6.0 | MIT OR Apache-2.0 | MIT |
-| tao | 0.37.1 | Apache-2.0 | Apache-2.0 |
+| tao | 0.37.3 | Apache-2.0 | Apache-2.0 |
 | tar | 0.4.46 | MIT OR Apache-2.0 | MIT |
-| tauri | 2.12.4 | Apache-2.0 OR MIT | MIT |
+| tauri | 2.12.7 | Apache-2.0 OR MIT | MIT |
 | tauri-plugin-process | 2.4.0 | Apache-2.0 OR MIT | MIT |
 | tauri-plugin-updater | 2.14.1 | Apache-2.0 OR MIT | MIT |
-| tauri-runtime | 2.12.2 | Apache-2.0 OR MIT | MIT |
-| tauri-runtime-wry | 2.12.2 | Apache-2.0 OR MIT | MIT |
-| tauri-utils | 2.10.2 | Apache-2.0 OR MIT | MIT |
+| tauri-runtime | 2.12.4 | Apache-2.0 OR MIT | MIT |
+| tauri-runtime-wry | 2.12.5 | Apache-2.0 OR MIT | MIT |
+| tauri-utils | 2.10.4 | Apache-2.0 OR MIT | MIT |
 | tempfile | 3.27.0 | MIT OR Apache-2.0 | MIT |
 | tendril | 0.5.1 | MIT OR Apache-2.0 | MIT |
 | thiserror | 1.0.69 | MIT OR Apache-2.0 | MIT |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 | MIT |
 | time | 0.3.55 | MIT OR Apache-2.0 | MIT |
 | time-core | 0.1.9 | MIT OR Apache-2.0 | MIT |
-| tinystr | 0.8.4 | Unicode-3.0 | Unicode-3.0 |
+| tinystr | 0.8.5 | Unicode-3.0 | Unicode-3.0 |
 | tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT | MIT |
-| tokio | 1.54.0 | MIT | MIT |
+| tokio | 1.54.1 | MIT | MIT |
 | tokio-rustls | 0.26.6 | MIT OR Apache-2.0 | MIT |
 | tokio-stream | 0.1.19 | MIT | MIT |
 | tokio-util | 0.7.20 | MIT | MIT |
-| toml | 1.1.8+spec-1.1.0 | MIT OR Apache-2.0 | MIT |
-| toml_datetime | 1.1.2+spec-1.1.0 | MIT OR Apache-2.0 | MIT |
-| toml_parser | 1.1.5+spec-1.1.0 | MIT OR Apache-2.0 | MIT |
-| toml_writer | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | MIT |
+| toml | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | MIT |
+| toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | MIT |
+| toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | MIT |
+| toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 | MIT |
 | tower | 0.5.3 | MIT | MIT |
 | tower-http | 0.6.11 | MIT | MIT |
 | tower-layer | 0.3.3 | MIT | MIT |
@@ -337,13 +341,14 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | ufmt-write | 0.1.0 | MIT OR Apache-2.0 | MIT |
 | unescaper | 0.1.10 | MIT OR GPL-3.0-only | MIT |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | (MIT OR Apache-2.0) AND Unicode-3.0 |
-| unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 | MIT |
+| unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 | MIT |
 | untrusted | 0.9.0 | ISC | ISC |
-| url | 2.5.8 | MIT OR Apache-2.0 | MIT |
+| url | 2.5.9 | MIT OR Apache-2.0 | MIT |
 | urlpattern | 0.6.0 | MIT | MIT |
-| utf8_iter | 1.0.4 | Apache-2.0 OR MIT | MIT |
-| uuid | 1.28.0 | Apache-2.0 OR MIT | MIT |
-| walkdir | 2.5.0 | Unlicense/MIT | MIT |
+| utf8_iter | 1.1.0 | Apache-2.0 OR MIT | MIT |
+| utf_types | 1.0.0 | Apache-2.0 OR MIT | MIT |
+| uuid | 1.29.3 | Apache-2.0 OR MIT | MIT |
+| walkdir | 2.5.1 | Unlicense/MIT | MIT |
 | want | 0.3.2 | MIT | MIT |
 | wasm-bindgen | 0.2.129 | MIT OR Apache-2.0 | MIT |
 | wasm-bindgen-shared | 0.2.129 | MIT OR Apache-2.0 | MIT |
@@ -368,6 +373,7 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | windows-future | 0.2.1 | MIT OR Apache-2.0 | MIT |
 | windows-future | 0.3.2 | MIT OR Apache-2.0 | MIT |
 | windows-link | 0.1.3 | MIT OR Apache-2.0 | MIT |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 | MIT |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 | MIT |
 | windows-numerics | 0.2.0 | MIT OR Apache-2.0 | MIT |
 | windows-numerics | 0.3.1 | MIT OR Apache-2.0 | MIT |
@@ -376,6 +382,7 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | windows-result | 0.4.1 | MIT OR Apache-2.0 | MIT |
 | windows-strings | 0.4.2 | MIT OR Apache-2.0 | MIT |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 | MIT |
+| windows-sys | 0.101.0 | MIT OR Apache-2.0 | MIT |
 | windows-sys | 0.52.0 | MIT OR Apache-2.0 | MIT |
 | windows-sys | 0.59.0 | MIT OR Apache-2.0 | MIT |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 | MIT |
@@ -384,24 +391,24 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 | windows-threading | 0.2.1 | MIT OR Apache-2.0 | MIT |
 | windows-version | 0.1.7 | MIT OR Apache-2.0 | MIT |
 | windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 | MIT |
-| winnow | 1.0.4 | MIT | MIT |
+| winnow | 1.0.5 | MIT | MIT |
 | writeable | 0.6.4 | Unicode-3.0 | Unicode-3.0 |
-| wry | 0.57.0 | Apache-2.0 OR MIT | MIT |
+| wry | 0.57.4 | Apache-2.0 OR MIT | MIT |
 | x11 | 2.21.0 | MIT | MIT |
 | x11-dl | 2.21.0 | MIT | MIT |
-| xattr | 1.6.1 | MIT OR Apache-2.0 | MIT |
+| xattr | 1.7.0 | MIT OR Apache-2.0 | MIT |
 | xml | 1.4.0 | MIT | MIT |
-| yoke | 0.8.3 | Unicode-3.0 | Unicode-3.0 |
+| yoke | 0.8.4 | Unicode-3.0 | Unicode-3.0 |
 | zbus | 5.19.0 | MIT | MIT |
 | zbus_names | 4.3.5 | MIT | MIT |
-| zcheapstr | 1.1.0 | MIT | MIT |
-| zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | MIT |
+| zcheapstr | 1.4.0 | MIT | MIT |
+| zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | MIT |
 | zerofrom | 0.1.8 | Unicode-3.0 | Unicode-3.0 |
-| zeroize | 1.9.1 | Apache-2.0 OR MIT | MIT |
+| zeroize | 1.9.2 | Apache-2.0 OR MIT | MIT |
 | zerotrie | 0.2.5 | Unicode-3.0 | Unicode-3.0 |
-| zerovec | 0.11.8 | Unicode-3.0 | Unicode-3.0 |
-| zip | 9.5.1 | MIT | MIT |
-| zlib-rs | 0.6.8 | Zlib | Zlib |
+| zerovec | 0.11.9 | Unicode-3.0 | Unicode-3.0 |
+| zip | 9.9.0 | MIT | MIT |
+| zlib-rs | 0.6.9 | Zlib | Zlib |
 | zmij | 1.0.23 | MIT | MIT |
 | zvariant | 5.15.1 | MIT | MIT |
 | zvariant_utils | 4.2.0 | MIT | MIT |
@@ -411,7 +418,7 @@ Every crate is used unmodified; each one's source is on crates.io under its name
 
 | Package | Version | Licence | Taken under |
 |---|---|---|---|
-| @tauri-apps/api | 2.12.4 | Apache-2.0 OR MIT | MIT |
+| @tauri-apps/api | 2.12.5 | Apache-2.0 OR MIT | MIT |
 | @tauri-apps/plugin-process | 2.4.0 | MIT OR Apache-2.0 | MIT |
 | @tauri-apps/plugin-updater | 2.14.1 | MIT OR Apache-2.0 | MIT |
 | leaflet | 1.9.4 | BSD-2-Clause | BSD-2-Clause |
@@ -535,7 +542,7 @@ WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWIS
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### anyhow 1.0.104
+### anyhow 1.0.105
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -973,7 +980,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER I
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### brotli 9.0.0
+### brotli 9.1.5
 
 ```
 Copyright (c) 2016 Dropbox, Inc.
@@ -1010,7 +1017,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### brotli-decompressor 6.0.1
+### brotli-decompressor 6.4.2
 
 ```
 Copyright (c) 2016 Dropbox, Inc.
@@ -1355,7 +1362,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### bytes 1.12.1
+### bytes 1.12.2
 
 ```
 Copyright (c) 2018 Carl Lerche
@@ -1873,7 +1880,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### constant_time_eq 0.6.1
+### constant_time_eq 0.6.2
 
 ```
 Creative Commons Legal Code
@@ -2014,7 +2021,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### cookie 0.18.2
+### cookie 0.18.3
 
 ```
 Copyright (c) 2017 Sergio Benitez
@@ -2195,7 +2202,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### cpufeatures 0.3.2
+### cpufeatures 0.3.1
 
 ```
 Copyright (c) 2020-2026 The RustCrypto Project Developers
@@ -2225,7 +2232,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### crc32fast 1.5.3
+### crc32fast 1.5.6
 
 ```
 MIT License
@@ -2723,7 +2730,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-### ctor 1.0.13
+### ctor 1.0.14
 
 ```
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
@@ -2832,36 +2839,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-### defmt 1.2.0
-
-```
-Copyright (c) Ferrous Systems
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 ```
 
 ### deranged 0.5.9
@@ -4083,7 +4060,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### erased-serde 0.4.10
+### erased-serde 0.4.11
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -4111,7 +4088,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### errno 0.3.14
+### errno 0.3.15
 
 ```
 Copyright (c) 2014 Chris Wong
@@ -4281,7 +4258,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### filetime 0.2.29
+### filetime 0.2.30
 
 ```
 Copyright (c) 2014 Alex Crichton
@@ -4311,7 +4288,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### flate2 1.1.10
+### flate2 1.1.11
 
 ```
 Copyright (c) 2014-2026 Alex Crichton
@@ -4471,7 +4448,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### form_urlencoded 1.2.2
+### form_urlencoded 1.2.3
 
 ```
 Copyright (c) 2013-2016 The rust-url developers
@@ -4656,7 +4633,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### futures-lite 2.6.1
+### futures-lite 2.7.0
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -4993,7 +4970,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### getrandom 0.4.3
+### getrandom 0.4.4
 
 ```
 Copyright (c) 2018-2026 The rust-random Project Developers
@@ -5268,7 +5245,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### hashbrown 0.17.1
+### hashbrown 0.17.2
 
 ```
 Copyright (c) 2016 Amanieu d'Antras
@@ -5404,7 +5381,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### http 1.5.0
+### http 1.6.0
 
 ```
 Copyright (c) 2017 http-rs authors
@@ -5518,7 +5495,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### hybrid-array 0.4.16
+### hybrid-array 0.4.15
 
 ```
 Copyright (c) 2022-2026 The RustCrypto Project Developers
@@ -5548,7 +5525,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### hyper 1.12.0
+### hyper 1.13.1
 
 ```
 Copyright (c) 2014-2026 Sean McArthur
@@ -5656,7 +5633,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### icu_collections 2.3.0
+### icu_collections 2.4.0
 
 ```
 UNICODE LICENSE V3
@@ -5707,7 +5684,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### icu_locale_core 2.3.0
+### icu_locale_core 2.4.0
 
 ```
 UNICODE LICENSE V3
@@ -5758,7 +5735,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### icu_normalizer 2.3.0
+### icu_normalizer 2.4.0
 
 ```
 UNICODE LICENSE V3
@@ -5809,7 +5786,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### icu_normalizer_data 2.3.0
+### icu_normalizer_data 2.4.0
 
 ```
 UNICODE LICENSE V3
@@ -5860,7 +5837,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### icu_properties 2.3.0
+### icu_properties 2.4.0
 
 ```
 UNICODE LICENSE V3
@@ -5911,7 +5888,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### icu_properties_data 2.3.0
+### icu_properties_data 2.4.0
 
 ```
 UNICODE LICENSE V3
@@ -5962,7 +5939,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### icu_provider 2.3.1
+### icu_provider 2.4.0
 
 ```
 UNICODE LICENSE V3
@@ -6184,7 +6161,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### ipnet 2.12.2
+### ipnet 2.12.3
 
 ```
 Copyright 2017 Juniper Networks, Inc.
@@ -6226,7 +6203,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### itoa 1.0.18
+### itoa 1.0.19
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -6307,7 +6284,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### jiff 0.2.38
+### jiff 0.2.46
 
 ```
 The MIT License (MIT)
@@ -6333,7 +6310,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### jiff-core 0.1.1
+### jiff 1.1.1
 
 ```
 The MIT License (MIT)
@@ -6359,7 +6336,85 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### jiff-tzdb 0.1.9
+### jiff-core 0.1.8
+
+```
+The MIT License (MIT)
+
+Copyright (c) 2015 Andrew Gallant
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+### jiff-core 1.1.1
+
+```
+The MIT License (MIT)
+
+Copyright (c) 2015 Andrew Gallant
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+### jiff-tzdb 0.1.10
+
+```
+The MIT License (MIT)
+
+Copyright (c) 2015 Andrew Gallant
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+### jiff-tzdb 1.0.0
 
 ```
 The MIT License (MIT)
@@ -6386,6 +6441,32 @@ THE SOFTWARE.
 ```
 
 ### jiff-tzdb-platform 0.1.3
+
+```
+The MIT License (MIT)
+
+Copyright (c) 2015 Andrew Gallant
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+### jiff-tzdb-platform 1.0.0
 
 ```
 The MIT License (MIT)
@@ -6606,6 +6687,23 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 ```
 
+### libloading 0.8.9
+
+```
+Copyright © 2015, Simonas Kazlauskas
+
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without
+fee is hereby granted, provided that the above copyright notice and this permission notice appear
+in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+```
+
 ### libudev 0.3.0
 
 ```
@@ -6765,7 +6863,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### log 0.4.34
+### log 0.4.35
 
 ```
 Copyright (c) 2014 The Rust Project Developers
@@ -6881,7 +6979,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### memchr 2.8.3
+### memchr 2.8.4
 
 ```
 The MIT License (MIT)
@@ -6931,7 +7029,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### mime 0.3.17
+### mime 0.3.18
 
 ```
 Copyright (c) 2014 Sean McArthur
@@ -7077,7 +7175,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### mio 1.2.4
+### mio 1.2.5
 
 ```
 Copyright (c) 2014 Carl Lerche and other MIO contributors
@@ -8300,7 +8398,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### pin-project-lite 0.2.17
+### pin-project-lite 0.2.19
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -8328,7 +8426,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### plist 1.10.2
+### plist 1.10.5
 
 ```
 Copyright (c) 2015 Edward Barnard
@@ -8805,7 +8903,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### regex 1.13.1
+### regex 1.13.2
 
 ```
 Copyright (c) 2014 The Rust Project Developers
@@ -8835,7 +8933,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### regex-automata 0.4.18
+### regex-automata 0.4.19
 
 ```
 Copyright (c) 2014 The Rust Project Developers
@@ -8865,7 +8963,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### regex-syntax 0.8.11
+### regex-syntax 0.8.12
 
 ```
 Copyright (c) 2014 The Rust Project Developers
@@ -9245,7 +9343,7 @@ OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### rustc-hash 2.1.3
+### rustc-hash 2.1.4
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -9273,7 +9371,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### rustix 1.1.5
+### rustix 1.1.6
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -9301,7 +9399,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### rustls 0.23.46
+### rustls 0.23.48
 
 ```
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
@@ -9689,7 +9787,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### serde 1.0.229
+### serde 1.0.230
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -9771,7 +9869,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### serde_core 1.0.229
+### serde_core 1.0.230
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -9799,7 +9897,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### serde_json 1.0.154
+### serde_json 1.0.157
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -9827,7 +9925,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### serde_spanned 1.1.2
+### serde_spanned 1.1.3
 
 ```
 Copyright (c) Individual contributors
@@ -9851,7 +9949,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### serde_with 3.24.0
+### serde_with 3.25.0
 
 ```
 Copyright (c) 2015
@@ -9975,7 +10073,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### signal-hook-registry 1.4.8
+### signal-hook-registry 1.4.9
 
 ```
 Copyright (c) 2017 tokio-jsonrpc developers
@@ -10083,7 +10181,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### smallvec 1.16.3
+### smallvec 1.16.6
 
 ```
 Copyright (c) 2018 The Servo Project Developers
@@ -10415,7 +10513,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### syn 3.0.9
+### syn 3.0.10
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -10443,7 +10541,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### sync_wrapper 1.0.2
+### sync_wrapper 1.0.3
 
 ```
 Apache License
@@ -10684,7 +10782,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### tao 0.37.1
+### tao 0.37.3
 
 ```
 Apache License
@@ -10939,7 +11037,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### tauri 2.12.4
+### tauri 2.12.7
 
 ```
 MIT License
@@ -11059,7 +11157,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### tauri-runtime 2.12.2
+### tauri-runtime 2.12.4
 
 ```
 MIT License
@@ -11085,7 +11183,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### tauri-runtime-wry 2.12.2
+### tauri-runtime-wry 2.12.5
 
 ```
 MIT License
@@ -11111,7 +11209,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### tauri-utils 2.10.2
+### tauri-utils 2.10.4
 
 ```
 MIT License
@@ -11301,7 +11399,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### tinystr 0.8.4
+### tinystr 0.8.5
 
 ```
 UNICODE LICENSE V3
@@ -11362,7 +11460,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### tokio 1.54.0
+### tokio 1.54.1
 
 ```
 MIT License
@@ -11470,7 +11568,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### toml 1.1.8+spec-1.1.0
+### toml 1.2.3+spec-1.1.0
 
 ```
 Copyright (c) Individual contributors
@@ -11494,7 +11592,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### toml_datetime 1.1.2+spec-1.1.0
+### toml_datetime 1.1.3+spec-1.1.0
 
 ```
 Copyright (c) Individual contributors
@@ -11518,7 +11616,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### toml_parser 1.1.5+spec-1.1.0
+### toml_parser 1.1.7+spec-1.1.0
 
 ```
 Copyright (c) Individual contributors
@@ -11542,7 +11640,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### toml_writer 1.1.3+spec-1.1.0
+### toml_writer 1.2.0+spec-1.1.0
 
 ```
 Copyright (c) Individual contributors
@@ -12049,7 +12147,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-### unicode-segmentation 1.13.3
+### unicode-segmentation 1.14.0
 
 ```
 Copyright (c) 2015 The Rust Project Developers
@@ -12097,7 +12195,7 @@ DEALINGS IN THE SOFTWARE.
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### url 2.5.8
+### url 2.5.9
 
 ```
 Copyright (c) 2013-2025 The rust-url developers
@@ -12153,7 +12251,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### utf8_iter 1.0.4
+### utf8_iter 1.1.0
 
 ```
 Copyright Mozilla Foundation
@@ -12183,7 +12281,37 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### uuid 1.28.0
+### utf_types 1.0.0
+
+```
+Copyright Mozilla Foundation
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+### uuid 1.29.3
 
 ```
 Copyright (c) 2014 The Rust Project Developers
@@ -12214,7 +12342,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### walkdir 2.5.0
+### walkdir 2.5.1
 
 ```
 The MIT License (MIT)
@@ -12852,6 +12980,32 @@ MIT License
     SOFTWARE
 ```
 
+### windows-link 0.101.0
+
+```
+MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+```
+
 ### windows-link 0.2.1
 
 ```
@@ -13035,6 +13189,32 @@ MIT License
 ```
 
 ### windows-strings 0.5.1
+
+```
+MIT License
+
+    Copyright (c) Microsoft Corporation.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE
+```
+
+### windows-sys 0.101.0
 
 ```
 MIT License
@@ -13268,7 +13448,7 @@ MIT License
     SOFTWARE
 ```
 
-### winnow 1.0.4
+### winnow 1.0.5
 
 ```
 Permission is hereby granted, free of charge, to any person obtaining
@@ -13342,7 +13522,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### wry 0.57.0
+### wry 0.57.4
 
 ```
 MIT License
@@ -13424,7 +13604,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### xattr 1.6.1
+### xattr 1.7.0
 
 ```
 Copyright (c) 2015 Steven Allen
@@ -13480,7 +13660,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### yoke 0.8.3
+### yoke 0.8.4
 
 ```
 UNICODE LICENSE V3
@@ -13591,7 +13771,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### zcheapstr 1.1.0
+### zcheapstr 1.4.0
 
 ```
 Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
@@ -13621,7 +13801,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### zerocopy 0.8.63
+### zerocopy 0.8.66
 
 ```
 Copyright 2023 The Fuchsia Authors
@@ -13702,7 +13882,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### zeroize 1.9.1
+### zeroize 1.9.2
 
 ```
 Copyright (c) 2018-2026 The RustCrypto Project Developers
@@ -13783,7 +13963,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### zerovec 0.11.8
+### zerovec 0.11.9
 
 ```
 UNICODE LICENSE V3
@@ -13834,7 +14014,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### zip 9.5.1
+### zip 9.9.0
 
 ```
 The MIT License (MIT)
@@ -13860,7 +14040,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### zlib-rs 0.6.8
+### zlib-rs 0.6.9
 
 ```
 (C) 2024 Trifecta Tech Foundation 
@@ -13991,7 +14171,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER I
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @tauri-apps/api 2.12.4
+### @tauri-apps/api 2.12.5
 
 ```
 MIT License
