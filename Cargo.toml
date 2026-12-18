@@ -11,17 +11,17 @@ publish = false
 
 [workspace.dependencies]
 # Ferrite's own link codec, key map and unique-ID text: reused by path, never copied.
-ferrite-core = { path = "../wt-rm08/crates/ferrite-core" }
+ferrite-core = { path = "../ferrite/crates/ferrite-core" }
 # The radio's own channel, zone and settings types, their byte layouts (persist.rs) and its link session (link.rs):
 # the demo radio and the write dry-run run ferrite's real radio side.
-ferrite-app = { path = "../wt-rm08/crates/ferrite-app" }
-ferrite-ui = { path = "../wt-rm08/crates/ferrite-ui" }
+ferrite-app = { path = "../ferrite/crates/ferrite-app" }
+ferrite-ui = { path = "../ferrite/crates/ferrite-ui" }
 # The radio's SPI flash store: its record and ring formats and its header, for moving data between layouts
 # (LINK-59 – LINK-62; core::migrate) and, in the tests, its simulated flash to mount the result on.
-ferrite-store = { path = "../wt-rm08/crates/ferrite-store" }
+ferrite-store = { path = "../ferrite/crates/ferrite-store" }
 # The RM-08's USB side (Ferrite's own driver crate): its report framing and CRC, and its console pipe in the tests.
 # No dependencies of its own, no_std; only the host-side parts are used (core/src/usbhid.rs).
-at32-usbd = { path = "../wt-rm08/drivers/at32-usbd" }
+at32-usbd = { path = "../ferrite/drivers/at32-usbd" }
 ferrite-console-core = { path = "core" }
 # Ferrite release images are signed with minisign (Ed25519); Console checks them. No dependencies of its own.
 minisign-verify = "0.3"
