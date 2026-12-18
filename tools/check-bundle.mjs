@@ -6,41 +6,27 @@
 // does (core/src/signature.rs, its key read from there), and its trusted comment must name the bundled release's
 // version. tools/desktop-build.sh runs this unless UNSIGNED=1; tools/release-files.mjs and the web release build too.
 //   node tools/check-bundle.mjs public/firmware/manifest.json
-import { createHash, createPublicKey, verify } from "node:crypto";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkFfw, checkSig, publicKey } from "./ffwsig.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const manifestPath = process.argv[2];
 const m = JSON.parse(readFileSync(manifestPath, "utf8"));
 const dir = dirname(manifestPath);
 
-// Ferrite's release key: the one Console checks with.
-const KEY = /FERRITE_PUBLIC_KEY: &str = "([A-Za-z0-9+/=]+)"/.exec(readFileSync(join(here, "../core/src/signature.rs"), "utf8"))?.[1];
-if (!KEY) fail("bundle: Ferrite's release key not found in core/src/signature.rs");
-const pk = Buffer.from(KEY, "base64"); // "Ed", key id (8), Ed25519 key (32)
-const key = createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), pk.subarray(10)]), format: "der", type: "spki" });
-
 function fail(msg) {
   console.error(msg);
   process.exit(1);
 }
 
-/** A minisign signature of `data`, checked against Ferrite's key: its trusted comment, or why it doesn't verify. */
-function check(data, minisig) {
-  const lines = minisig.split(/\r?\n/);
-  const sig = Buffer.from(lines[1] ?? "", "base64"); // algorithm (2), key id (8), signature (64)
-  const trusted = (lines[2] ?? "").replace(/^trusted comment: /, "");
-  const global = Buffer.from(lines[3] ?? "", "base64");
-  if (sig.length !== 74 || global.length !== 64 || !lines[2]?.startsWith("trusted comment: ")) return { error: "not a minisign signature" };
-  if (!sig.subarray(2, 10).equals(pk.subarray(2, 10))) return { error: "signed with another key" };
-  const alg = sig.subarray(0, 2).toString("latin1");
-  const msg = alg === "ED" ? createHash("blake2b512").update(data).digest() : data;
-  if (!verify(null, msg, key, sig.subarray(10))) return { error: "the signature doesn't match the file" };
-  if (!verify(null, Buffer.concat([sig.subarray(10), Buffer.from(trusted, "utf8")]), key, global)) return { error: "the trusted comment was changed" };
-  return { trusted };
-}
+// Ferrite's release key: the one Console checks with.
+const KEY = /FERRITE_PUBLIC_KEY: &str = "([A-Za-z0-9+/=]+)"/.exec(readFileSync(join(here, "../core/src/signature.rs"), "utf8"))?.[1];
+if (!KEY) fail("bundle: Ferrite's release key not found in core/src/signature.rs");
+const pub = publicKey(KEY);
+const check = (data, minisig) => checkSig(data, minisig, pub);
 
 const unsigned = ["reader", "restorer"].filter((k) => !m[k]?.minisig);
 if (unsigned.length) fail(`bundle: not signed: ${unsigned.join(", ")}. Give FIRMWARE= the CI release's files, or UNSIGNED=1 for a local test build.`);
@@ -61,5 +47,22 @@ for (const k of ["reader", "restorer"]) {
   if (r.error) bad.push(`${e.file}: ${r.error}`);
   else if (version && !r.trusted.includes(`Ferrite ${version} `)) bad.push(`${e.file}: signed as "${r.trusted}", not Ferrite ${version}`);
 }
+// The update files (UPD-21, UPD-37): the standard release and each flavour's, signed with the release key as the
+// installer requires, every file in them as their manifest lists, and signed as this release (the CI job's trusted
+// comment, "Ferrite vX.Y.Z <commit>").
+for (const [what, e] of [["ferrite", m.ferrite], ...Object.entries(m.flavours ?? {}).map(([s, f]) => [`flavour ${s}`, f])]) {
+  if (!e?.file) continue;
+  let data;
+  try {
+    data = readFileSync(join(dir, e.file));
+  } catch {
+    bad.push(`${e.file} (${what}): missing`);
+    continue;
+  }
+  if (createHash("sha256").update(data).digest("hex") !== e.sha256) bad.push(`${e.file} (${what}): not the file the manifest lists`);
+  const r = checkFfw(data, pub);
+  if (r.error) bad.push(`${e.file} (${what}): ${r.error}`);
+  else if (version && !r.trusted.includes(`Ferrite ${version} `)) bad.push(`${e.file} (${what}): signed as "${r.trusted}", not Ferrite ${version}`);
+}
 if (bad.length)
-  fail(`bundle: the signatures don't hold:\n  ${bad.join("\n  ")}\nCopy each image and its .minisig together from the same CI release.`);
+  fail(`bundle: the signatures don't hold:\n  ${bad.join("\n  ")}\nCopy each image and its .minisig together from the same CI release, and give FLAVOURS= the release's flavour files.`);
