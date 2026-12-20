@@ -429,8 +429,47 @@ fn core_protocol() -> u8 {
     ferrite_console_core::link::PROTOCOL
 }
 
+/// console#234: Microsoft's WebView2 runtime download page, which the dialog offers.
+pub const WEBVIEW2_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
+
+/// console#234: the dialog's title and text when the webview runtime is missing (on Windows, WebView2: removed with
+/// Edge by debloat scripts, absent on LTSC and some managed PCs). A function apart so a test can read it on any
+/// platform.
+pub fn webview_missing_text() -> (&'static str, &'static str) {
+    (
+        "Ferrite Console needs WebView2",
+        "Ferrite Console draws its window with Microsoft's WebView2 runtime, which isn't installed on this PC (it is \
+         often removed along with Edge).\n\nOpen Microsoft's download page now? Install the \"Evergreen\" runtime, then \
+         start Console again.\n\nOr use the web Console in Chrome or Edge: console.ferritefw.dev",
+    )
+}
+
+/// console#234: the webview runtime is there; if it isn't, says so in a plain system dialog (no webview needed),
+/// offers Microsoft's download page, and returns false so Console exits instead of failing without a word. Built on
+/// every platform (so every build checks it) and called on Windows only, where the runtime can be missing.
+fn webview_ok() -> bool {
+    if tauri::webview_version().is_ok() {
+        return true;
+    }
+    let (title, text) = webview_missing_text();
+    let open = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title(title)
+        .set_description(text)
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .show();
+    if open == rfd::MessageDialogResult::Yes {
+        // `start` with an empty title: the URL opens in the default browser
+        let _ = std::process::Command::new("cmd").args(["/C", "start", "", WEBVIEW2_URL]).spawn();
+    }
+    false
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if cfg!(windows) && !webview_ok() {
+        return;
+    }
     tauri::Builder::default()
         .manage(App::default())
         // UPD-26: Console's own updates (the page checks only once the releases are public: updates.ts)
@@ -484,6 +523,16 @@ mod tests {
     use super::{file_error_as, json_bytes};
     use std::io::{Error, ErrorKind};
     use std::path::Path;
+
+    /// console#234: without WebView2 the dialog names it, the download page and the web Console, so a user isn't
+    /// left with an exe that does nothing.
+    #[test]
+    fn webview_missing_says_what_to_do() {
+        let (title, text) = super::webview_missing_text();
+        assert!(title.contains("WebView2"));
+        assert!(text.contains("download page") && text.contains("console.ferritefw.dev") && text.contains("Evergreen"));
+        assert!(super::WEBVIEW2_URL.starts_with("https://developer.microsoft.com/"));
+    }
 
     /// A save that fails names the path and the system's reason; a permission says what to check; as root, says to
     /// run as one's own user with the dialout group for the cable.
