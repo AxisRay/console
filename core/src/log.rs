@@ -22,8 +22,8 @@ const PART_LOOK: u32 = 8;
 /// blank.
 pub const AGO_UNKNOWN: u32 = u32::MAX;
 
-/// The sources a record names (LINK-42).
-pub const SOURCES: [&str; 8] = ["APRS", "Pager", "SAME", "DSC", "AIS", "DTMF", "Selcall", "GPS"];
+/// The sources a record names (LINK-42), in the radio's order (`ferrite_app::data::Src`): CW from 0.9.17 (DEC-25.3).
+pub const SOURCES: [&str; 9] = ["APRS", "Pager", "SAME", "DSC", "AIS", "DTMF", "Selcall", "GPS", "CW"];
 
 /// One record, with what its source's ID, x and y mean spelled out (`detail`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -209,6 +209,13 @@ mod tests {
     use super::*;
     use crate::aprs::tests::ask_sample;
     use ferrite_core::link::msg;
+
+    /// LINK-42, DEC-25.3: every source the radio logs has a name here (CW's records showed as "source 8").
+    #[test]
+    fn every_radio_source_is_named() {
+        assert_eq!(SOURCES.len(), ferrite_app::data::Src::ALL.len());
+        assert_eq!(SOURCES[ferrite_app::data::Src::Cw as usize], "CW");
+    }
 
     /// LINK-42: the sample store's log through ferrite's link session: newest first, every source's fields, paged
     /// by sequence number down to the oldest.
