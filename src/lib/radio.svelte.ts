@@ -2,6 +2,7 @@
 // when the radio asks for it, INFO, the cable's faster rate, then the screen: the UI readback polled on the cable,
 // and on Bluetooth the radio's own compact updates (LINK-47, LINK-48) through a subscription (LINK-46), which also
 // carries the APRS events the APRS pages ask for.
+import { liveAtConnect, liveStreams } from "./livegate";
 import { debugLog } from "./debuglog";
 import { loadCore, modelById, newLiveClient, P, parseEvent, RM08, RT950, useCoreFor, type LiveClient, type RadioModel, parseUi, stateMerge, stateParse, tunePayload, type AprsEvent, type Hello, type Info, type RadioNow, type TuneOp, type Ui } from "./core";
 import { Link, RadioError, TimeoutError } from "./link";
@@ -81,6 +82,12 @@ class Radio {
   /** A key's refusal, shown a few seconds. */
   keyNote = $state("");
   #live = $state(true);
+  /** console#224: the Live View page is open (LiveView.svelte sets it); over Bluetooth it streams only then. */
+  liveViewOpen = $state(false);
+  /** console#224: Live View streams now (`live`, and over Bluetooth only on its page: livegate.ts). */
+  private get liveNow() {
+    return liveStreams(this.kind, this.#live, this.liveViewOpen);
+  }
   /** Live View polling on; turning it on reads the screen at once. */
   get live() {
     return this.#live;
@@ -408,6 +415,8 @@ class Radio {
       this.t = t;
       this.kind = t.kind;
       this.label = t.label;
+      // console#224: a new Bluetooth connection opens Live View paused (a reconnect keeps what was chosen)
+      if (!quiet) this.#live = liveAtConnect(t.kind);
       this.reopen = t.reopen ? () => t.reopen!() : null;
       // A USB connection (stock's HID identity, 2E3C:5745) is an RM-08 before any HELLO: its core from the start.
       // ("usb" is the HID transport's kind: the transport itself comes separately.)
@@ -559,7 +568,7 @@ class Radio {
   private wanted() {
     let m = 0;
     for (const w of this.wants.values()) m |= w;
-    if (this.live && !this.busy && this.eventsForLive) m |= 4;
+    if (this.liveNow && !this.busy && this.eventsForLive) m |= 4;
     return this.noEvents || this.leaving ? 0 : m;
   }
 
@@ -756,7 +765,7 @@ class Radio {
 
   private async poll(gen: number) {
     while (gen === this.generation && this.phase === "connected") {
-      if (this.live && this.link && !this.busy && !this.byEventsSoon) {
+      if (this.liveNow && this.link && !this.busy && !this.byEventsSoon) {
         const t0 = performance.now();
         try {
           const text = await this.link.uiText();
@@ -778,7 +787,7 @@ class Radio {
           }
         }
       }
-      const gap = this.live && !this.byEventsSoon ? POLL_GAP_MS[this.kind ?? "cable"] : 60_000;
+      const gap = this.liveNow && !this.byEventsSoon ? POLL_GAP_MS[this.kind ?? "cable"] : 60_000;
       await new Promise<void>((r) => {
         this.wake = r;
         setTimeout(r, Math.max(gap, 20));
