@@ -37,6 +37,11 @@
   import { tuneDetail, tuneMhz } from "../tune";
 
   let showKeypad = $state(true);
+  // console#224: over Bluetooth the screen streams only while this page is open (livegate.ts)
+  $effect(() => {
+    radio.liveViewOpen = true;
+    return () => (radio.liveViewOpen = false);
+  });
   // Tune from map's confirmation ("Tuned Slot A: 146.94 FM ..."), shown a few seconds.
   $effect(() => {
     if (!listen.recNote) return;
@@ -278,6 +283,12 @@
     <button class="btn quiet" popovertarget="keys-help" title="Keyboard: the PC's keys press the radio's (?)" aria-label="Keyboard shortcuts">?</button>
     <button class="btn quiet" popovertarget="live-more" title="More" aria-label="More Live View options">⋯</button>
   </div>
+  {#if connected && !radio.live && radio.kind === "bluetooth"}
+    <div class="paused" role="status">
+      <span>Live View is paused over Bluetooth, so the link stays free for what you ask. Keys still work.</span>
+      <button class="btn" onclick={() => (radio.live = true)}>Start Live View</button>
+    </div>
+  {/if}
   {#if seqOpen}
     <form class="seq" onsubmit={sendSeq} aria-label="Key sequence">
       <!-- svelte-ignore a11y_autofocus -->
@@ -454,6 +465,16 @@
     flex-direction: column;
     gap: 6px;
     padding: 8px;
+  }
+  .paused {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 8px 0;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
   }
   .seq {
     display: flex;
