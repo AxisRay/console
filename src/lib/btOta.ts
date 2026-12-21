@@ -31,14 +31,14 @@ import {
 import { debugLog } from "./debuglog.ts";
 import { fpToHex, loadOtaBaseImage, saveOtaBaseImage } from "./otaBaseCache.ts";
 import { Link, TimeoutError } from "./link.ts";
-import { sleep, type Transport } from "./transport/types.ts";
+import { bgSleep, sleep, type Transport } from "./transport/types.ts";
 
 async function askOta(link: Link, payload: Uint8Array, retryBusyMs = 8000): Promise<{ status: number; rest: Uint8Array }> {
   const end = performance.now() + retryBusyMs;
   for (;;) {
     const r = await link.ask(P.msg.OTA, payload);
     if (r.status === 7 && performance.now() < end) {
-      await sleep(80);
+      await bgSleep(80);
       continue;
     }
     return r;
@@ -47,7 +47,7 @@ async function askOta(link: Link, payload: Uint8Array, retryBusyMs = 8000): Prom
 
 export type BtOtaCallbacks = {
   onConfirming: (msg: string) => void;
-  onProgress: (done: number, total: number, msg: string) => void;
+  onProgress: (done: number, total: number, msg: string, bytesSent?: number) => void;
   held: () => void;
 };
 
@@ -241,7 +241,7 @@ export async function runBtOta(
 
   const bytes = patch ?? raw;
   const totalChunks = Math.ceil(bytes.length / OTA_CHUNK_SIZE);
-  const paceSteps = [10, 12, 15, 20];
+  const paceSteps = [5, 7, 10, 14, 20];
   const noAck = (caps & OTA_CAPS.NOACK_DATA) !== 0;
   let paceIdx = 0;
   let cleanStreak = 0;
@@ -249,11 +249,12 @@ export async function runBtOta(
   let sectorRetries = 0;
   let st: OtaStatus;
   let done = resumedChunks(started);
+  let bytesSent = 0;
   const fullyStaged = () => totalChunks > 0 && done === totalChunks;
   const saveTarget = () => saveOtaBaseImage(targetFp, raw, version);
 
   function progress(message: string) {
-    cb.onProgress(done, totalChunks, message);
+    cb.onProgress(done, totalChunks, message, bytesSent);
   }
 
   async function healLink(finalChunk: boolean): Promise<BtOtaResult["phase"] | null> {
@@ -321,6 +322,7 @@ export async function runBtOta(
         try {
           const sent = await sendChunk(curLink, chunk, noAck && attempt === 0, cb.held);
           done = sent.done ?? done + 1;
+          bytesSent += chunk.payload.length;
           if (attempt || sent.repaired) cleanStreak = 0;
           else if (++cleanStreak >= 5 && paceIdx > 0) {
             curT.setBlePace?.(paceSteps[--paceIdx]);

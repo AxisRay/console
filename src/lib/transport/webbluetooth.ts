@@ -141,10 +141,12 @@ export class WebBluetoothTransport implements Transport {
     const run = async () => {
       for (let i = 0; i < bytes.length; i += ble_chunk) {
         const pace = this.paceMs ?? ble_pace_ms;
+        const t0 = performance.now();
         const part = bytes.slice(i, i + ble_chunk);
         if (this.ch.writeValueWithoutResponse) await this.ch.writeValueWithoutResponse(part);
         else await this.ch.writeValue(part);
-        await bgSleep(pace);
+        const rem = pace - (performance.now() - t0);
+        if (rem > 0) await bgSleep(rem);
       }
     };
     const r = this.queue.then(run, run);

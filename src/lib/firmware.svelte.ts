@@ -114,6 +114,8 @@ class Firmware {
   }
   done = $state(0);
   blocks = $state(0);
+  /** Payload bytes sent so far in the current transfer (for live speed display). */
+  bytesSent = $state(0);
   /** A .ffw's contents (its parts written after the MCU flash); null for a bare .btf. */
   ffwSummary = $state<FfwSummary | null>(null);
   private btTargetUid: string | null = null;
@@ -137,6 +139,7 @@ class Firmware {
   /** The parts written so far (the "parts" stage). */
   partsDone = $state(0);
   partsTotal = $state(0);
+  partsBytes = $state(0);
   /** The radio before the update (INFO), and after. */
   before = $state<Firmware_ | null>(null);
   after = $state<Firmware_ | null>(null);
@@ -159,6 +162,10 @@ class Firmware {
 
   get pct() {
     return this.blocks ? Math.floor((this.done * 100) / this.blocks) : 0;
+  }
+
+  get partsPct() {
+    return this.partsTotal ? Math.floor((this.partsDone * 100) / this.partsTotal) : 0;
   }
 
   /**
@@ -472,6 +479,7 @@ class Firmware {
     try {
       this.stage = "confirming";
       this.done = 0;
+      this.bytesSent = 0;
       const raw = otaUnpackBtf(this.bytes!);
       if (radio.bleBaud < 115200) {
         this.message = "Bluetooth is at 9600 baud. Reconnecting at 115200…";
@@ -526,10 +534,11 @@ class Firmware {
           this.stage = "confirming";
           this.message = msg;
         },
-        onProgress: (done, total, msg) => {
+        onProgress: (done, total, msg, bytesSent) => {
           this.stage = "sending";
           this.done = done;
           this.blocks = total;
+          if (bytesSent !== undefined) this.bytesSent = bytesSent;
           this.message = msg;
         },
         held: () => this.held(),
@@ -672,6 +681,7 @@ class Firmware {
     try {
       this.blocks = update.blocks();
       this.done = 0;
+      this.bytesSent = 0;
       // The bootloader talks at 115200 whatever the link had raised the cable to (LINK-11).
       if (t.setBaud) await t.setBaud(P.timing.cable_baud);
       this.stage = "probing";
@@ -704,7 +714,10 @@ class Firmware {
         this.message = step.block === null ? `Bootloader: ${step.what}` : `Sending block ${step.block + 1} of ${this.blocks}`;
         const r = await this.command(port, update.frame(i), step);
         if (r === ACK) {
-          if (step.block !== null) this.done = step.block + 1;
+          if (step.block !== null) {
+            this.done = step.block + 1;
+            this.bytesSent = this.done * 1024;
+          }
           continue;
         }
         if (step.what === "end") break; // flash.py goes on: the radio restarts anyway
@@ -927,6 +940,9 @@ class Firmware {
    *  leaves the new firmware running with its fallbacks (short messages, the plain terminal, no logo). */
   private async parts(ffw: FfwFile, version: string, forceStamp: boolean) {
     this.stage = "parts";
+    this.partsDone = 0;
+    this.partsTotal = 0;
+    this.partsBytes = 0;
     this.message = "Writing the update's SPI parts (text, logo, terminal pages)…";
     const got = radio.takeForUpdate();
     if (!got) throw new Error("The radio isn't connected: its SPI parts weren't written. Connect it and install the same file again.");
@@ -947,15 +963,17 @@ class Firmware {
           },
         });
         this.stage = "parts";
+        if (radio.bleBaud >= 115200) got.t.setBlePace?.(5);
       }
       activeT = await writeParts(
         got.t,
         got.link,
         ffw,
-        (m, d, n) => {
+        (m, d, n, b) => {
           this.message = m;
           this.partsDone = d;
           this.partsTotal = n;
+          if (b !== undefined) this.partsBytes = b;
         },
         () => {
           if (radio.phase !== "updating") throw new Abort("The connection went away while the SPI parts were written: install the same file again.");

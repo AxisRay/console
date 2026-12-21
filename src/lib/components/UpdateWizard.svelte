@@ -11,7 +11,7 @@
   import { firmware } from "../firmware.svelte";
   import { migrate } from "../migrate.svelte";
   import MigrateProgress from "./MigrateProgress.svelte";
-  import { elapsedText, Eta, etaText } from "../eta";
+  import { elapsedText, Eta, etaText, speedText } from "../eta";
   import { radio } from "../radio.svelte";
   import { signatureText } from "../signature";
   import { batteryAllows, powerCheck } from "../batteryGuard";
@@ -66,8 +66,9 @@
   /** Seconds left and elapsed beside the percentage. */
   const eta = new Eta();
   let tickNow = $state(performance.now());
+  const timedStage = $derived(firmware.stage === "sending" || firmware.stage === "parts" ? firmware.stage : null);
   $effect(() => {
-    if (firmware.stage !== "sending") {
+    if (!timedStage) {
       eta.reset();
       return;
     }
@@ -76,8 +77,12 @@
     const id = setInterval(() => (tickNow = performance.now()), 1000);
     return () => clearInterval(id);
   });
-  const left = $derived(firmware.stage === "sending" ? eta.left(firmware.done, firmware.blocks, tickNow) : null);
-  const spent = $derived(firmware.stage === "sending" && firmware.done > 0 ? eta.elapsed(tickNow) : null);
+  const progDone = $derived(timedStage === "parts" ? firmware.partsDone : firmware.done);
+  const progTotal = $derived(timedStage === "parts" ? firmware.partsTotal : firmware.blocks);
+  const progBytes = $derived(timedStage === "parts" ? firmware.partsBytes : firmware.bytesSent);
+  const left = $derived(timedStage ? eta.left(progDone, progTotal, tickNow) : null);
+  const spent = $derived(timedStage && progDone > 0 ? eta.elapsed(tickNow) : null);
+  const bps = $derived(timedStage ? eta.speed(progBytes, tickNow) : null);
 </script>
 
 <svelte:window onkeydown={keydown} />
@@ -152,11 +157,12 @@
       <p class="msg" aria-live="polite">{firmware.message || "Starting…"}</p>
       {#if firmware.stage === "sending"}
         <progress max={firmware.blocks} value={firmware.done} aria-label="Sent"></progress>
-        <p class="sub">{firmware.pct}%{elapsedText(spent)}{etaText(left)}</p>
+        <p class="sub">{firmware.pct}%{speedText(bps)}{elapsedText(spent)}{etaText(left)}</p>
       {:else if firmware.stage === "migrating"}
         <MigrateProgress />
       {:else if firmware.stage === "parts"}
         <progress max={firmware.partsTotal} value={firmware.partsDone} aria-label="SPI parts"></progress>
+        <p class="sub">{firmware.partsPct}%{speedText(bps)}{elapsedText(spent)}{etaText(left)}</p>
       {/if}
       {#if firmware.running}
         <p class="warn">{overBt ? "Keep Bluetooth nearby and this screen awake until this says done." : "Keep the cable in until this says done."}</p>
