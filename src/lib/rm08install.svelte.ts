@@ -51,6 +51,7 @@ import { updateRm08 } from "./rm08usb";
 import { appFetch } from "./appfetch";
 import { HidTransport, UsbOpenError, type ReportPort } from "./transport/hidpipe";
 import { FILTERS, WebHidPort, webHid } from "./transport/webhid";
+import { NativeHidPort, isTauri, nativeRm08s } from "./transport/native";
 import { sleep, type Transport } from "./transport/types";
 import { FDUMP_RESULT_RE, PROMPT_RE } from "./readerLines";
 import { rm08touch } from "./rm08touch.svelte";
@@ -62,6 +63,30 @@ type Manifest = { ferrite?: Release; rm08_reader?: Release; rm08_restorer?: Rele
 /** How long Console waits for the owner to switch the radio on after a FINISH or the stamp. */
 /** How long Console waits for the owner (the power key, EXIT + BAND): a step the owner takes, not a fault, so long. */
 export const POWER_MS = 60 * 60_000;
+
+/** `p`, or `why` as the error after `ms` (a native call on a device that went away may never settle). */
+export function within<T>(p: Promise<T>, ms: number, why: string): Promise<T> {
+  return new Promise<T>((ok, no) => {
+    const timer = setTimeout(() => no(new Error(why)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        ok(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        no(e);
+      },
+    );
+  });
+}
+
+/** How long a FINISH's restart may take to drop the device off USB before Console looks for it again. */
+export const GONE_MS = 5000;
+/** Ferrite's restart after the stamp: its device goes within this. */
+export const RESTART_MS = 8000;
+
+const STOPPED = "Stopped: the wait for the radio was cancelled. Start the step again when the radio is on.";
 /** How long the radio takes to come back as its bootloader after the restorer's FINISH (no reset). */
 const BOOT_BACK_MS = 20_000;
 const MCU_BASE = 0x0800_0000;
@@ -98,6 +123,13 @@ async function inflateRaw(b: Uint8Array): Promise<Uint8Array> {
 /** The reader's console over the USB pipe: text, or a sink while a dump has the bytes. */
 /** The radio isn't on this page's WebHID: the development bridge (`?bridge`), or a Ferrite Touch panel this tab
  *  reached it through. The finds then never open the browser's chooser. */
+/** The RM-08s this page sees on USB over WebHID; null when it can't tell (no WebHID). */
+async function webHidCount(): Promise<number | null> {
+  const hid = webHid();
+  if (!hid) return null;
+  return (await hid.getDevices()).filter((d) => FILTERS.some((f) => f.vendorId === d.vendorId && f.productId === d.productId)).length;
+}
+
 function notOnWebHid(): boolean {
   return new URLSearchParams(location.search).has("bridge") || rm08touch.used;
 }
@@ -237,9 +269,11 @@ class OtherBuild extends Error {
   }
 }
 
+// Kept across a restart of Console (localStorage): "Ferrite is in, its parts are next" must survive closing Console,
+// the only way out of a wait that never ended (an RM-08 tester on Windows, Dec 20, 2026).
 function readFlag(k: string): boolean {
   try {
-    return sessionStorage.getItem(k) === "1";
+    return localStorage.getItem(k) === "1";
   } catch {
     return false;
   }
@@ -247,8 +281,8 @@ function readFlag(k: string): boolean {
 
 function writeFlag(k: string, on: boolean) {
   try {
-    if (on) sessionStorage.setItem(k, "1");
-    else sessionStorage.removeItem(k);
+    if (on) localStorage.setItem(k, "1");
+    else localStorage.removeItem(k);
   } catch {
     /* private mode */
   }
@@ -330,6 +364,10 @@ class Rm08Install {
   total = $state(0);
   /** What the owner must do now (switch the radio on): shown until the radio answers. */
   prompt = $state("");
+  /** Waiting for the radio to come back (the wizard offers Cancel meanwhile). */
+  waiting = $state(false);
+  /** Cancel pressed: the wait ends at its next pass. */
+  private stopAsked = false;
   error = $state("");
   errorAt = $state<Job>("");
   lines = $state<string[]>([]);
@@ -730,6 +768,7 @@ class Rm08Install {
       },
     });
     this.lines.push(`${what}: every packet taken.`);
+    await this.gone();
   }
 
   private setFerriteIn(on: boolean) {
@@ -741,6 +780,8 @@ class Rm08Install {
   private async reopen(ms: number): Promise<ReportPort> {
     // a page reload between steps with the radio on a Ferrite Touch panel: that panel again
     if (!this.again) this.again = rm08touch.again();
+    // the desktop app (hidapi), in a new session: the one RM-08 on USB
+    if (!this.again && isTauri()) this.again = () => NativeHidPort.only();
     if (!this.again) {
       const hid = webHid();
       if (!hid) throw new Error("This connection can't find the radio again by itself: connect it again with USB.");
@@ -754,22 +795,26 @@ class Rm08Install {
     const end = performance.now() + ms;
     let last: unknown = new Error("The radio didn't come back on USB.");
     while (performance.now() < end) {
+      if (this.stopAsked) throw new Error(STOPPED);
       try {
         // an opening of a device that went meanwhile (stock's start shows the device, drops it a second later and
-        // shows it again) may never settle: each try has 5 s
+        // shows it again) may never settle: each try has 5 s; one that finishes after that is closed, never kept
+        // (the shell's connection number keeps it off the next one's device)
         const again = this.again;
-        const p = await new Promise<ReportPort>((ok, no) => {
-          const timer = setTimeout(() => no(new Error("The RM-08's USB device didn't open.")), 5000);
-          again().then(
-            (p) => {
-              clearTimeout(timer);
-              ok(p);
-            },
-            (e) => {
-              clearTimeout(timer);
-              no(e);
-            },
-          );
+        let late = false;
+        const p = await within(
+          again().then((p) => {
+            if (late) {
+              debugLog("rm08 reopen: an open given up on finished late: closed");
+              void p.close().catch(() => {});
+            }
+            return p;
+          }),
+          5000,
+          "The RM-08's USB device didn't open.",
+        ).catch((e) => {
+          late = true;
+          throw e;
         });
         // the next find starts from this device: the one just gone is never taken again
         if (p.reopen) this.again = () => p.reopen!();
@@ -796,25 +841,37 @@ class Rm08Install {
     const later = restart ? setTimeout(ask, 6000) : null;
     if (!restart) ask();
     this.message = `Waiting for ${what}…`;
+    this.waiting = true;
     const end = performance.now() + POWER_MS;
+    // every pass's reason in the debug file (once each until it changes): a wait that doesn't end says why
+    let said = "";
+    const why = (s: string) => {
+      if (s !== said) debugLog(`rm08 wait for ${what}: ${s}`);
+      said = s;
+    };
     try {
       while (performance.now() < end) {
+        if (this.stopAsked) throw new Error(STOPPED);
         let p: ReportPort;
         try {
           p = await this.reopen(Math.max(1000, end - performance.now()));
         } catch (e) {
-          if (performance.now() >= end) throw e;
+          if (this.stopAsked || performance.now() >= end) throw e;
+          why(`not found: ${(e as Error).message}`);
+          await sleep(500);
           continue;
         }
         try {
-          const t = await HidTransport.open(p);
+          const t = await within(HidTransport.open(p), 8000, "no answer to the handshake in 8 s");
+          why("answered");
           this.prompt = "";
           return t;
         } catch (e) {
           // The device that went with the restart (the browser hasn't dropped it yet: "Failed to write the
           // report"), off, or not up yet: try again. Only stock answering ends the wait.
           if (e instanceof UsbOpenError && e.firmware === "stock") throw new Error(`The radio started its stock firmware, not ${what}.`);
-          await p.close().catch(() => {});
+          why(`opened, then: ${(e as Error).message}`);
+          await within(p.close(), 3000, "close").catch(() => {});
           await sleep(500);
         }
       }
@@ -822,7 +879,49 @@ class Rm08Install {
     } finally {
       if (later) clearTimeout(later);
       this.prompt = "";
+      this.waiting = false;
     }
+  }
+
+  /** Cancel on a wait for the radio: the job stops at the wait's next pass (within a few seconds), so its step can
+   *  be started again (Finish the install among them) without closing Console. */
+  cancelWait() {
+    if (this.waiting) this.stopAsked = true;
+  }
+
+  /** After a FINISH: the device the bootloader had is gone off USB (the radio restarts), up to GONE_MS, so the
+   *  first look for the radio doesn't open the outgoing device a moment before it drops (Windows, Dec 20, 2026: each
+   *  wait that began that way never ended). Unknown (a Touch panel, no list): no wait. */
+  /** Until the port says its device went (Ferrite's restart after the stamp), or `ms` pass. */
+  private restarted(port: ReportPort, ms: number): Promise<void> {
+    const t0 = performance.now();
+    return new Promise<void>((ok) => {
+      const timer = setTimeout(() => {
+        debugLog(`rm08 restart: the device still there after ${ms} ms`);
+        ok();
+      }, ms);
+      port.onClose = () => {
+        clearTimeout(timer);
+        debugLog(`rm08 restart: the device went after ${Math.round(performance.now() - t0)} ms`);
+        ok();
+      };
+    });
+  }
+
+  private async gone() {
+    const count = isTauri() ? nativeRm08s : webHidCount;
+    if (rm08touch.used) return;
+    const t0 = performance.now();
+    while (performance.now() - t0 < GONE_MS) {
+      const n = await count().catch(() => null);
+      if (n === null) return;
+      if (n === 0) {
+        debugLog(`rm08 gone: off USB after ${Math.round(performance.now() - t0)} ms`);
+        return;
+      }
+      await sleep(100);
+    }
+    debugLog(`rm08 gone: still on USB after ${GONE_MS} ms`);
   }
 
   /** The wizard's Connect with USB: the page's grant (the chooser when none), then what runs on the radio, told
@@ -862,6 +961,7 @@ class Rm08Install {
     this.errorAt = "";
     this.lines = [];
     this.done = this.total = 0;
+    this.stopAsked = false;
     try {
       await f();
       this.step[job] = "done";
@@ -1096,6 +1196,12 @@ class Rm08Install {
       // no second flash.
       if (this.ferriteIn) {
         this.lines.push("Ferrite is in already: its SPI parts now.");
+        // Ferrite connected in the top bar (Console was restarted meanwhile): the job takes that session's device
+        const held = rm08Firmware() === "ferrite" ? radio.takeUsbForUpdate() : null;
+        if (held) {
+          await within(held.close(), 3000, "close").catch(() => {});
+          if (held.reopen) this.again = () => held.reopen!();
+        }
         try {
           await this.partsAndStamp();
         } catch (e) {
@@ -1178,6 +1284,10 @@ class Rm08Install {
       link.close();
     }
     const port = t.reports();
+    // The stamp restarts Ferrite: its device goes first. A wait started before that finds the old session still
+    // answering, then talks to a device that's gone (Windows, Dec 20, 2026: 'answered' 6 ms after the stamp, the
+    // device away and back 0.4 s later, the update held at 99% for good).
+    if (!this.ffw!.is_empty()) await this.restarted(port, RESTART_MS);
     await port.close().catch(() => {});
     this.again = port.reopen ? () => port.reopen!() : this.again;
     if (this.ffw!.is_empty()) return this.handBack(port);
@@ -1185,9 +1295,15 @@ class Rm08Install {
     const t2 = await this.powerOn("Ferrite with its parts", true);
     const l2 = new Link(t2);
     try {
-      await l2.open();
-      const h = await this.helloSoon(l2);
-      if (h.layouts && h.layouts.chip !== h.layouts.firmware) throw new Error(`Ferrite started with its data in layout ${h.layouts.chip}: open Finish the update.`);
+      await within(
+        (async () => {
+          await l2.open();
+          const h = await this.helloSoon(l2);
+          if (h.layouts && h.layouts.chip !== h.layouts.firmware) throw new Error(`Ferrite started with its data in layout ${h.layouts.chip}: open Finish the update.`);
+        })(),
+        30_000,
+        "Ferrite stopped answering after its restart: open Finish the update.",
+      );
     } finally {
       l2.close();
     }
